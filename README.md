@@ -1,4 +1,4 @@
-# Project & Task Management API
+Project & Task Management API
 
 **NERUOS Full-Stack Engineering Internship · Week 3**
 
