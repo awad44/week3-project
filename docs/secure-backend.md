@@ -1,4 +1,4 @@
-# Secure backend playbook for Django REST Framework
+Secure backend playbook for Django REST Framework
 
 Use this document when starting another multi-tenant API. Copy the decision record and acceptance matrix into your new repository. Replace the examples with your own data model, roles and limits. The source links point to the [Week 3 implementation](../README.md). The deployment checklist describes additional work for a live service.
 
