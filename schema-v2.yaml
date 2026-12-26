@@ -15,7 +15,25 @@ paths:
   /api/v2/projects/:
     get:
       operationId: v2_projects_list
+      description: Return paginated projects belonging to the authenticated user's
+        organization. Supports filtering, searching and ordering. Requires project
+        view permission.
+      summary: List projects
       parameters:
+      - in: query
+        name: created_after
+        schema:
+          type: string
+          format: date-time
+      - in: query
+        name: created_before
+        schema:
+          type: string
+          format: date-time
+      - in: query
+        name: name_contains
+        schema:
+          type: string
       - name: ordering
         required: false
         in: query
@@ -41,7 +59,7 @@ paths:
         schema:
           type: string
       tags:
-      - v2
+      - Projects
       security:
       - jwtAuth: []
       - cookieAuth: []
@@ -50,23 +68,35 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/PaginatedProjectList'
+                $ref: '#/components/schemas/PaginatedProjectV2List'
           description: ''
     post:
       operationId: v2_projects_create
+      description: Create a project in the authenticated user's organization. The
+        server sets the organization and creator. Requires project creation permission.
+        Reusing an Idempotency-Key with the same data returns the saved response;
+        using it with different data returns HTTP 409.
+      summary: Create a project
+      parameters:
+      - in: header
+        name: Idempotency-Key
+        schema:
+          type: string
+        description: Unique key of 8 to 128 characters. Reuse it when retrying the
+          same project creation request.
       tags:
-      - v2
+      - Projects
       requestBody:
         content:
           application/json:
             schema:
-              $ref: '#/components/schemas/Project'
+              $ref: '#/components/schemas/ProjectV2'
           application/x-www-form-urlencoded:
             schema:
-              $ref: '#/components/schemas/Project'
+              $ref: '#/components/schemas/ProjectV2'
           multipart/form-data:
             schema:
-              $ref: '#/components/schemas/Project'
+              $ref: '#/components/schemas/ProjectV2'
         required: true
       security:
       - jwtAuth: []
@@ -76,19 +106,23 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/Project'
+                $ref: '#/components/schemas/ProjectV2'
           description: ''
   /api/v2/projects/{id}/:
     get:
       operationId: v2_projects_retrieve
+      description: Return one project from the authenticated user's organization.
+        Projects in other organizations are not visible.
+      summary: Retrieve a project
       parameters:
       - in: path
         name: id
         schema:
           type: integer
+        description: A unique integer value identifying this project.
         required: true
       tags:
-      - v2
+      - Projects
       security:
       - jwtAuth: []
       - cookieAuth: []
@@ -97,29 +131,33 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/Project'
+                $ref: '#/components/schemas/ProjectV2'
           description: ''
     put:
       operationId: v2_projects_update
+      description: Replace a project's editable fields using PUT. Requires project
+        change permission and access to the project.
+      summary: Replace a project
       parameters:
       - in: path
         name: id
         schema:
           type: integer
+        description: A unique integer value identifying this project.
         required: true
       tags:
-      - v2
+      - Projects
       requestBody:
         content:
           application/json:
             schema:
-              $ref: '#/components/schemas/Project'
+              $ref: '#/components/schemas/ProjectV2'
           application/x-www-form-urlencoded:
             schema:
-              $ref: '#/components/schemas/Project'
+              $ref: '#/components/schemas/ProjectV2'
           multipart/form-data:
             schema:
-              $ref: '#/components/schemas/Project'
+              $ref: '#/components/schemas/ProjectV2'
         required: true
       security:
       - jwtAuth: []
@@ -129,29 +167,33 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/Project'
+                $ref: '#/components/schemas/ProjectV2'
           description: ''
     patch:
       operationId: v2_projects_partial_update
+      description: Update selected editable project fields using PATCH. Requires project
+        change permission and access to the project.
+      summary: Partially update a project
       parameters:
       - in: path
         name: id
         schema:
           type: integer
+        description: A unique integer value identifying this project.
         required: true
       tags:
-      - v2
+      - Projects
       requestBody:
         content:
           application/json:
             schema:
-              $ref: '#/components/schemas/PatchedProject'
+              $ref: '#/components/schemas/PatchedProjectV2'
           application/x-www-form-urlencoded:
             schema:
-              $ref: '#/components/schemas/PatchedProject'
+              $ref: '#/components/schemas/PatchedProjectV2'
           multipart/form-data:
             schema:
-              $ref: '#/components/schemas/PatchedProject'
+              $ref: '#/components/schemas/PatchedProjectV2'
       security:
       - jwtAuth: []
       - cookieAuth: []
@@ -160,18 +202,22 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/Project'
+                $ref: '#/components/schemas/ProjectV2'
           description: ''
     delete:
       operationId: v2_projects_destroy
+      description: Delete a project in the authenticated user's organization. Deletion
+        is rejected while the project contains tasks and requires project delete permission.
+      summary: Delete a project
       parameters:
       - in: path
         name: id
         schema:
           type: integer
+        description: A unique integer value identifying this project.
         required: true
       tags:
-      - v2
+      - Projects
       security:
       - jwtAuth: []
       - cookieAuth: []
@@ -288,6 +334,7 @@ paths:
         name: id
         schema:
           type: integer
+        description: A unique integer value identifying this task.
         required: true
       tags:
       - Tasks
@@ -311,6 +358,7 @@ paths:
         name: id
         schema:
           type: integer
+        description: A unique integer value identifying this task.
         required: true
       tags:
       - Tasks
@@ -346,6 +394,7 @@ paths:
         name: id
         schema:
           type: integer
+        description: A unique integer value identifying this task.
         required: true
       tags:
       - Tasks
@@ -380,6 +429,7 @@ paths:
         name: id
         schema:
           type: integer
+        description: A unique integer value identifying this task.
         required: true
       tags:
       - Tasks
@@ -392,7 +442,25 @@ paths:
   /api/projects/:
     get:
       operationId: projects_list
+      description: Return paginated projects belonging to the authenticated user's
+        organization. Supports filtering, searching and ordering. Requires project
+        view permission.
+      summary: List projects
       parameters:
+      - in: query
+        name: created_after
+        schema:
+          type: string
+          format: date-time
+      - in: query
+        name: created_before
+        schema:
+          type: string
+          format: date-time
+      - in: query
+        name: name_contains
+        schema:
+          type: string
       - name: ordering
         required: false
         in: query
@@ -418,7 +486,7 @@ paths:
         schema:
           type: string
       tags:
-      - projects
+      - Projects
       security:
       - jwtAuth: []
       - cookieAuth: []
@@ -427,23 +495,35 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/PaginatedProjectList'
+                $ref: '#/components/schemas/PaginatedProjectV2List'
           description: ''
     post:
       operationId: projects_create
+      description: Create a project in the authenticated user's organization. The
+        server sets the organization and creator. Requires project creation permission.
+        Reusing an Idempotency-Key with the same data returns the saved response;
+        using it with different data returns HTTP 409.
+      summary: Create a project
+      parameters:
+      - in: header
+        name: Idempotency-Key
+        schema:
+          type: string
+        description: Unique key of 8 to 128 characters. Reuse it when retrying the
+          same project creation request.
       tags:
-      - projects
+      - Projects
       requestBody:
         content:
           application/json:
             schema:
-              $ref: '#/components/schemas/Project'
+              $ref: '#/components/schemas/ProjectV2'
           application/x-www-form-urlencoded:
             schema:
-              $ref: '#/components/schemas/Project'
+              $ref: '#/components/schemas/ProjectV2'
           multipart/form-data:
             schema:
-              $ref: '#/components/schemas/Project'
+              $ref: '#/components/schemas/ProjectV2'
         required: true
       security:
       - jwtAuth: []
@@ -453,19 +533,23 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/Project'
+                $ref: '#/components/schemas/ProjectV2'
           description: ''
   /api/projects/{id}/:
     get:
       operationId: projects_retrieve
+      description: Return one project from the authenticated user's organization.
+        Projects in other organizations are not visible.
+      summary: Retrieve a project
       parameters:
       - in: path
         name: id
         schema:
           type: integer
+        description: A unique integer value identifying this project.
         required: true
       tags:
-      - projects
+      - Projects
       security:
       - jwtAuth: []
       - cookieAuth: []
@@ -474,29 +558,33 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/Project'
+                $ref: '#/components/schemas/ProjectV2'
           description: ''
     put:
       operationId: projects_update
+      description: Replace a project's editable fields using PUT. Requires project
+        change permission and access to the project.
+      summary: Replace a project
       parameters:
       - in: path
         name: id
         schema:
           type: integer
+        description: A unique integer value identifying this project.
         required: true
       tags:
-      - projects
+      - Projects
       requestBody:
         content:
           application/json:
             schema:
-              $ref: '#/components/schemas/Project'
+              $ref: '#/components/schemas/ProjectV2'
           application/x-www-form-urlencoded:
             schema:
-              $ref: '#/components/schemas/Project'
+              $ref: '#/components/schemas/ProjectV2'
           multipart/form-data:
             schema:
-              $ref: '#/components/schemas/Project'
+              $ref: '#/components/schemas/ProjectV2'
         required: true
       security:
       - jwtAuth: []
@@ -506,29 +594,33 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/Project'
+                $ref: '#/components/schemas/ProjectV2'
           description: ''
     patch:
       operationId: projects_partial_update
+      description: Update selected editable project fields using PATCH. Requires project
+        change permission and access to the project.
+      summary: Partially update a project
       parameters:
       - in: path
         name: id
         schema:
           type: integer
+        description: A unique integer value identifying this project.
         required: true
       tags:
-      - projects
+      - Projects
       requestBody:
         content:
           application/json:
             schema:
-              $ref: '#/components/schemas/PatchedProject'
+              $ref: '#/components/schemas/PatchedProjectV2'
           application/x-www-form-urlencoded:
             schema:
-              $ref: '#/components/schemas/PatchedProject'
+              $ref: '#/components/schemas/PatchedProjectV2'
           multipart/form-data:
             schema:
-              $ref: '#/components/schemas/PatchedProject'
+              $ref: '#/components/schemas/PatchedProjectV2'
       security:
       - jwtAuth: []
       - cookieAuth: []
@@ -537,18 +629,22 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/Project'
+                $ref: '#/components/schemas/ProjectV2'
           description: ''
     delete:
       operationId: projects_destroy
+      description: Delete a project in the authenticated user's organization. Deletion
+        is rejected while the project contains tasks and requires project delete permission.
+      summary: Delete a project
       parameters:
       - in: path
         name: id
         schema:
           type: integer
+        description: A unique integer value identifying this project.
         required: true
       tags:
-      - projects
+      - Projects
       security:
       - jwtAuth: []
       - cookieAuth: []
@@ -665,6 +761,7 @@ paths:
         name: id
         schema:
           type: integer
+        description: A unique integer value identifying this task.
         required: true
       tags:
       - Tasks
@@ -688,6 +785,7 @@ paths:
         name: id
         schema:
           type: integer
+        description: A unique integer value identifying this task.
         required: true
       tags:
       - Tasks
@@ -723,6 +821,7 @@ paths:
         name: id
         schema:
           type: integer
+        description: A unique integer value identifying this task.
         required: true
       tags:
       - Tasks
@@ -757,6 +856,7 @@ paths:
         name: id
         schema:
           type: integer
+        description: A unique integer value identifying this task.
         required: true
       tags:
       - Tasks
@@ -876,7 +976,7 @@ paths:
           description: ''
 components:
   schemas:
-    PaginatedProjectList:
+    PaginatedProjectV2List:
       type: object
       required:
       - count
@@ -898,7 +998,7 @@ components:
         results:
           type: array
           items:
-            $ref: '#/components/schemas/Project'
+            $ref: '#/components/schemas/ProjectV2'
     PaginatedTaskV2List:
       type: object
       required:
@@ -922,7 +1022,7 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/TaskV2'
-    PatchedProject:
+    PatchedProjectV2:
       type: object
       properties:
         id:
@@ -948,6 +1048,9 @@ components:
         created_at:
           type: string
           format: date-time
+          readOnly: true
+        task_count:
+          type: integer
           readOnly: true
     PatchedTaskV2:
       type: object
@@ -986,7 +1089,7 @@ components:
         title_length:
           type: integer
           readOnly: true
-    Project:
+    ProjectV2:
       type: object
       properties:
         id:
@@ -1013,6 +1116,9 @@ components:
           type: string
           format: date-time
           readOnly: true
+        task_count:
+          type: integer
+          readOnly: true
       required:
       - created_at
       - created_by_id
@@ -1021,6 +1127,7 @@ components:
       - name
       - organization_id
       - organization_name
+      - task_count
     TaskV2:
       type: object
       properties:
