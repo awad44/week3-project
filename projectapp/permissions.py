@@ -52,6 +52,6 @@ class ProjectRBACPermission(BasePermission):
             return is_manager or obj.created_by_id == request.user.id
 
         if request.method == "DELETE":
-            return request.user.has_perm("tasks.delete_project")
+            return request.user.has_perm("projectapp.delete_project")
 
         return False

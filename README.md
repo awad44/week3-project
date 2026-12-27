@@ -1,158 +1,217 @@
+Project & Task Management API
 
-# Week 3 — Project & Task Management REST API
+**NERUOS Full-Stack Engineering Internship · Week 3**
 
-## Overview
+A Django REST Framework API for teams that share projects and tasks within an organization. The server derives ownership and organization from the signed-in user. An editor can update their own pending task, but cannot move it into another organization's project.
 
-A multi-tenant Project and Task Management REST API
-developed using Django REST Framework and PostgreSQL
-as part of the NERUOS Full-Stack Engineering Internship.
+[Local setup](#local-setup) · [First request](#first-request) · [API reference](#api-reference) · [Access rules](#access-rules) · [Delivery checks](#delivery-checks) · [Reusable backend guide](docs/secure-backend.md)
 
-## Technology Stack
+| Version | Local Swagger UI | Live OpenAPI | Saved schema | Response fields |
+| --- | --- | --- | --- | --- |
+| v1 | [Open v1](http://127.0.0.1:8000/api/docs/) | [Schema](http://127.0.0.1:8000/api/schema/v1/) | [YAML](schema-v1.yaml) | Base project and task fields |
+| v2 | [Open v2](http://127.0.0.1:8000/api/docs/v2/) | [Schema](http://127.0.0.1:8000/api/schema/v2/) | [YAML](schema-v2.yaml) | Adds project `task_count` and task `title_length` |
 
-- Python
-- Django
-- Django REST Framework
-- PostgreSQL
-- Simple JWT
-- django-filter
-- drf-spectacular (OpenAPI / Swagger)
+Use the explicit `/api/v2/` operations in Swagger v2. The unversioned `/api/projects/` and `/api/tasks/` aliases default to v1, even when shown on the v2 page.
 
-## Features
+## Local setup
 
-- Project CRUD operations
-- Task CRUD operations
-- API versioning (v1 and v2)
-- JWT authentication and token refresh
-- Role-Based Access Control (RBAC)
-- Object-level permissions
-- Multi-tenant organization isolation
-- Task ownership restrictions
-- Task-to-Project relationships
-- Filtering, searching, ordering and pagination
-- Request validation and structured errors
-- API throttling
-- Idempotent Task creation
-- Interactive Swagger documentation
-- Automated API tests
+Use Python 3.11, PostgreSQL and PowerShell. Run commands from the directory containing `manage.py`. [requirements.txt](requirements.txt) pins Django, DRF, psycopg, Simple JWT, django-filter, drf-spectacular and the development tools.
 
-## User Roles
+### 1. Install dependencies
 
-| Role | Permissions |
-|------|-------------|
-| Viewer | View permitted tasks and projects |
-| Editor | Create tasks/projects and update authorized records |
-| Manager | Create, update and delete authorized records |
-
-All operations are restricted to the authenticated
-user's organization.
-
-## API Endpoints
-
-### Tasks
-
-- GET /api/v1/tasks/
-- POST /api/v1/tasks/
-- GET /api/v1/tasks/{id}/
-- PUT /api/v1/tasks/{id}/
-- PATCH /api/v1/tasks/{id}/
-- DELETE /api/v1/tasks/{id}/
-
-### Projects
-
-- GET /api/v1/projects/
-- POST /api/v1/projects/
-- GET /api/v1/projects/{id}/
-- PUT /api/v1/projects/{id}/
-- PATCH /api/v1/projects/{id}/
-- DELETE /api/v1/projects/{id}/
-
-Equivalent endpoints are available under /api/v2/.
-
-## Local Setup
-
-### 1. Create a virtual environment
-
+```powershell
 python -m venv .venv
-
-### 2. Activate it (Windows PowerShell)
-
 .\.venv\Scripts\Activate.ps1
-
-### 3. Install dependencies
-
 python -m pip install -r requirements.txt
+pre-commit install
+if (-not (Test-Path .env)) { Copy-Item .env.example .env }
+```
 
-### 4. Configure PostgreSQL
+### 2. Configure PostgreSQL
 
-Create the project database and configure the database
-connection and environment settings.
+Create a local database owned by your development role using pgAdmin or PostgreSQL's command line. Set these values in the ignored `.env` file.
 
-Refer to .env.example for documented configuration
-values if environment variables are supported.
+| Variable | Value |
+| --- | --- |
+| `DB_NAME` | Name of the database you created, e.g. `week3project_api` |
+| `DB_USER`, `DB_PASSWORD` | Local PostgreSQL role and password |
+| `DB_HOST`, `DB_PORT` | Defaults are `localhost` and `5432` |
 
-### 5. Apply migrations
+> **Development settings only.** [config/settings.py](config/settings.py) currently sets `SECRET_KEY` and `DEBUG` directly. Changing those entries in `.env` has no effect. Before deployment, replace the committed development key with a fresh secret, disable debug and configure allowed hosts. See the [deployment checklist](docs/secure-backend.md#deployment-checklist).
 
+### 3. Initialize and start
+
+```powershell
 python manage.py migrate
-
-### 6. Create an administrator
-
 python manage.py createsuperuser
-
-Configure organizations, memberships and RBAC groups
-through Django Admin before testing protected APIs.
-
-### 7. Start the server
-
 python manage.py runserver
+```
 
-## API Documentation
+In [Django Admin](http://127.0.0.1:8000/admin/), create an organization and an ordinary user. Create an **Organization membership** linking them. Configure the groups below and give this user the `TaskEditors` group for the walkthrough. Use a separate browser session for API testing so the admin session cannot affect the result.
 
-Swagger v1:
-http://127.0.0.1:8000/api/docs/
+## Access rules
 
-Swagger v2:
-http://127.0.0.1:8000/api/docs/v2/
+Configure each group's permissions on **both** the Task model in `tasks` and the Project model in `projectapp`. Use the exact group names below. Each user may have at most one organization membership. Users without a membership cannot access either resource.
 
-## Automated Tests
+| Django group | Model permissions per resource | Object rules inside the organization |
+| --- | --- | --- |
+| `TaskViewers` | View | Read projects and tasks |
+| `TaskEditors` | View, add, change | Create both. Edit projects they created and their own pending tasks |
+| `TaskManagers` | View, add, change, delete | Edit any project or task, including completed tasks. Delete tasks and empty projects |
 
-Run:
+Group permissions combine. Test each role with a separate regular account. Managers still have to belong to the record's organization. A project containing tasks cannot be deleted.
 
-python manage.py test tasks -v 2
+## First request
 
-The test suite covers authentication, RBAC, ownership,
-tenant isolation, validation, idempotency and
-Task/Project relationships.
+1. Open [Swagger v2](http://127.0.0.1:8000/api/docs/v2/). Expand **POST /api/token/**, select **Try it out**, enter the editor's username and password, then **Execute**.
+2. Copy the `access` value into **Authorize**. Swagger adds the Bearer prefix. For an HTTP client, send `Authorization: Bearer <access-token>`.
+3. Send **POST /api/v2/projects/** with the following JSON. Expect **201**, a new `id` and `task_count: 0`.
 
-## Security
+```json
+{
+  "name": "Website launch",
+  "description": "Prepare the public site for release."
+}
+```
 
-- JWT-protected endpoints
-- Organization-scoped querysets
-- Role-based and object-level authorization
-- Cross-tenant Project assignment validation
-- Protected task ownership
-- Request throttling
-- Idempotency safeguards
+4. Send **POST /api/v2/tasks/**. Replace `42` with the project ID from step 3. Use a fresh `Idempotency-Key` such as `launch-check-001` in the header field.
 
-## Internship
+```json
+{
+  "title": "Review homepage",
+  "description": "Check the navigation and contact links.",
+  "completed": false,
+  "project": 42
+}
+```
 
-NERUOS Full-Stack Engineering Internship
-Week 3 — REST API Development
+5. Expect **201** and `title_length: 15`. Repeat with the same key and body. The ID stays the same and `Idempotency-Replayed` becomes `true`. Retrieve the project with **GET /api/v2/projects/{id}/**. Its count should be **1**.
 
-## Week 3 API Structure
+### Token lifecycle
 
-- `tasks` contains Task, Organization, OrganizationMembership, and task idempotency models and APIs.
-- `projectapp` contains the Project model, serializer, viewset, permissions, and routes.
-- The Project model uses the existing `tasks_project` database table to preserve its data.
-- `config` connects the API routes, JWT authentication, and OpenAPI documentation.
+All four routes use POST. Access tokens last 15 minutes. Refresh tokens last 7 days.
 
-### CRUD behavior
+| Route | JSON fields | Result |
+| --- | --- | --- |
+| `/api/token/` | `username`, `password` | Issues access and refresh tokens |
+| `/api/token/refresh/` | `refresh` | Returns a new pair and blacklists the previous refresh token. Replace both stored values |
+| `/api/token/verify/` | `token` | Checks token validity. Resource permissions are checked separately |
+| `/api/token/blacklist/` | `refresh` | Revokes refresh. Discard both tokens locally. An issued access token can remain valid until expiry |
 
-Task creation overrides `create()` to support the optional `Idempotency-Key` header. It calls `perform_create()` to set the task owner and organization. Project creation uses `perform_create()` to set its creator and organization. Project deletion uses `perform_destroy()` to prevent deleting projects that contain tasks. Other CRUD actions use DRF defaults.
+The browsable API also supports Django sessions via `/api-auth/login/`. Session writes require CSRF protection.
 
-Both APIs restrict records by organization. Project permissions use the `projectapp` app label.
+## API reference
 
-### API and quality checks
+Use `v1` or `v2` for `{version}`. Keep the trailing slash.
 
-Task and project routes are available under `/api/` and `/api/v1/`. Swagger documentation is at `/api/docs/`.
+| Resource | Collection · GET list, POST create | Detail · GET, PUT, PATCH, DELETE |
+| --- | --- | --- |
+| Projects | `/api/{version}/projects/` | `/api/{version}/projects/{id}/` |
+| Tasks | `/api/{version}/tasks/` | `/api/{version}/tasks/{id}/` |
 
-Run `python manage.py check`, `python manage.py test tasks`, and `pre-commit run --all-files` before delivery.
+GET and successful updates return **200**. POST returns **201**. DELETE returns **204** with no body. PUT requires the required writable fields. PATCH updates selected fields.
+
+### Inputs and validation
+
+- Projects require a trimmed `name` of 3–200 characters. Tasks require a trimmed `title` of 3–200 characters and a non-null `project` ID from the same organization.
+- Both descriptions allow up to 1,000 characters. A completed task needs a nonblank description, including when a PATCH changes only `completed`.
+- The server assigns organization and creator or owner. IDs, timestamps, related display names and v2 computed fields are read-only.
+
+### Lists
+
+Page numbering starts at 1. The default is 5 records, with a maximum `page_size` of 20. Responses contain `count`, `next`, `previous` and `results`.
+
+| Resource | Filters | Search fields | Allowed ordering |
+| --- | --- | --- | --- |
+| Projects | `name_contains` | Name, description | `id`, `name`, `created_at` |
+| Tasks | `title_contains`, `completed` | Title, description | `id`, `title`, `completed`, `created_at` |
+
+Both support inclusive `created_after` and `created_before` timestamps. Default ordering is ascending ID. Prefix a field with `-` for descending order.
+
+```http
+GET /api/v2/projects/?name_contains=website&ordering=-created_at
+GET /api/v2/tasks/?completed=false&search=homepage&page=1&page_size=5
+GET /api/v1/tasks/?created_after=2026-10-01T00:00:00Z&created_before=2026-10-31T23:59:59Z
+```
+
+### Retries and rate limits
+
+Both create endpoints accept an optional `Idempotency-Key` of 8–128 characters after trimming. Use one key per logical creation. Without a key, repeating a POST can create duplicates.
+
+| Request | Response |
+| --- | --- |
+| First valid keyed POST | **201**, `Idempotency-Replayed: false` |
+| Same user, organization, resource, key, version and validated data | **201**, original response, `Idempotency-Replayed: true` |
+| Same key in that scope with different valid data or API version | **409**, `idempotency_conflict` |
+
+The configured rates are 5 requests/minute for anonymous clients, 8/minute per authenticated user and 5/minute each for the tasks and projects scopes. User and scope limits overlap. On **429**, respect `Retry-After` when present.
+
+### Error responses
+
+DRF errors use the [custom exception handler](tasks/exceptions.py). For example, an invalid task title returns **400**.
+
+```json
+{
+  "error": {
+    "code": "validation_error",
+    "message": "Validation failed.",
+    "details": {"title": ["Title must contain at least 3 characters."]}
+  }
+}
+```
+
+| Status | Meaning |
+| --- | --- |
+| 400 | Invalid input, inaccessible project assignment or nonempty project deletion |
+| 401 | Missing or invalid credentials |
+| 403 | Missing membership, permission or ownership |
+| 404 | Record missing or outside the caller's organization for an authorized reader |
+| 405 | HTTP method unavailable |
+| 409 | Idempotency key conflict |
+| 429 | Request limit reached |
+
+## Architecture
+
+| Module | Responsibilities |
+| --- | --- |
+| [config](config/urls.py) | Routing, JWT, versioned schemas and Swagger UI |
+| [tasks](tasks/models.py) | Organization, OrganizationMembership, Task, Comment and TaskCreateIdempotency |
+| [projectapp](projectapp/models.py) | Project and ProjectCreateIdempotency |
+| Django auth | Users, groups and model permissions |
+
+A membership links a Django user to one organization. Each project has a creator and belongs to an organization. Each task has an owner, organization and required project. Comments belong to a task and have an author. Deleting a task cascades to its comments. Comments have no standalone API in Week 3.
+
+The project model moved into `projectapp` while retaining the existing `tasks_project` table. State-only migration operations preserve rows and foreign keys. A [data migration](projectapp/migrations/0002_transfer_project_permissions.py) copies existing group grants to the new app label.
+
+Both [task](tasks/views.py) and [project](projectapp/views.py) viewsets scope `get_queryset()` by membership. They override `create()` for replay and conflict responses and `perform_create()` for trusted ownership. Project `perform_destroy()` blocks deletion while tasks exist. DRF handles standard updates through the permission and serializer checks.
+
+**Week 4 dependency:** organization switching requires multiple memberships, role checks for the selected organization and fresh isolation tests. The current API has no tenant switcher.
+
+## Delivery checks
+
+Run from the activated environment. Django's test runner creates a separate PostgreSQL database, so use a development role with permission to create the test database.
+
+```powershell
+python manage.py check
+python manage.py makemigrations --check --dry-run
+python manage.py migrate --check
+python manage.py test -v 2
+pre-commit run --all-files
+```
+
+[API tests](tasks/tests.py) exercise permissions, ownership, validation, cross-organization reads and assignments, retries, filtering, v2 project counts and throttling. See the [reusable acceptance matrix](docs/secure-backend.md#acceptance-matrix) for additional checks, including real JWT flows. If a hook reformats a file, review and stage it again before committing.
+
+Regenerate the checked-in schemas whenever the API contract changes.
+
+```powershell
+python manage.py spectacular --api-version v1 --validate --file schema-v1.yaml
+python manage.py spectacular --api-version v2 --validate --file schema-v2.yaml
+```
+
+### Optional demo data
+
+[The seed script](seed_ai_detection_tasks.py) expects exactly one project named `AI-Cheating Detection` in `Beta`. Its creator must belong to Beta. It creates up to 15 pending tasks using project and title as lookup fields. Repeated runs skip matching rows.
+
+```powershell
+python manage.py shell -c "exec(open('seed_ai_detection_tasks.py', encoding='utf-8').read())"
+```
