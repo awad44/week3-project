@@ -30,7 +30,11 @@ SECRET_KEY = os.environ["SECRET_KEY"]
 # Enable debug mode only when explicitly requested
 DEBUG = os.getenv("DEBUG", "False").strip().lower() == "true"
 
-ALLOWED_HOSTS = []
+
+# Load permitted hostnames from environment variables
+ALLOWED_HOSTS = [
+    host.strip() for host in os.getenv("ALLOWED_HOSTS", "").split(",") if host.strip()
+]
 
 
 # Application definition
