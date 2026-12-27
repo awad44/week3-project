@@ -14,6 +14,7 @@ import os
 from datetime import timedelta
 from pathlib import Path
 
+from corsheaders.defaults import default_headers
 from dotenv import load_dotenv
 
 # Build paths inside the project like this: BASE_DIR / 'subdir'.
@@ -36,6 +37,38 @@ ALLOWED_HOSTS = [
     host.strip() for host in os.getenv("ALLOWED_HOSTS", "").split(",") if host.strip()
 ]
 
+# ==========================================
+# CORS Configuration
+# ==========================================
+
+# Load trusted frontend origins from environment
+CORS_ALLOWED_ORIGINS = [
+    origin.strip()
+    for origin in os.getenv("CORS_ALLOWED_ORIGINS", "").split(",")
+    if origin.strip()
+]
+
+# Reject unrestricted cross-origin access
+CORS_ALLOW_ALL_ORIGINS = False
+
+# Apply CORS only to API endpoints
+CORS_URLS_REGEX = r"^/api/.*$"
+
+# Extend default headers with our custom API headers
+CORS_ALLOW_HEADERS = (
+    *default_headers,
+    "idempotency-key",
+    "x-organization-id",
+)
+
+# Allow React to read specific response headers
+CORS_EXPOSE_HEADERS = [
+    "Idempotency-Replayed",
+    "Retry-After",
+]
+
+# Bearer JWT authentication does not require cookies
+CORS_ALLOW_CREDENTIALS = False
 
 # Application definition
 
@@ -46,6 +79,8 @@ INSTALLED_APPS = [
     "django.contrib.sessions",
     "django.contrib.messages",
     "django.contrib.staticfiles",
+    # Handle cross-origin requests from React
+    "corsheaders",
     # swagger
     "drf_spectacular",
     # Third-party
@@ -60,6 +95,8 @@ INSTALLED_APPS = [
 
 MIDDLEWARE = [
     "django.middleware.security.SecurityMiddleware",
+    # Add CORS headers to HTTP responses
+    "corsheaders.middleware.CorsMiddleware",
     "django.contrib.sessions.middleware.SessionMiddleware",
     "django.middleware.common.CommonMiddleware",
     "django.middleware.csrf.CsrfViewMiddleware",
