@@ -91,6 +91,8 @@ INSTALLED_APPS = [
     # Our application
     "tasks",
     "projectapp",
+    # Authentication and account management
+    "accounts.apps.AccountsConfig",
 ]
 
 MIDDLEWARE = [
