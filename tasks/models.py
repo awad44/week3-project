@@ -11,22 +11,55 @@ class Organization(models.Model):
         return self.name
 
 
+# ==========================================
+# Organization Membership
+# ==========================================
+
+
 class OrganizationMembership(models.Model):
-    # A user can have only one membership record
-    user = models.OneToOneField(
+
+    # Available roles within each organization.
+    class Role(models.TextChoices):
+        VIEWER = "viewer", "Viewer"
+        EDITOR = "editor", "Editor"
+        MANAGER = "manager", "Manager"
+
+    # A user can belong to multiple organizations.
+    user = models.ForeignKey(
         settings.AUTH_USER_MODEL,
         on_delete=models.CASCADE,
-        related_name="organization_membership",
+        related_name="organization_memberships",
     )
 
+    # An organization can have multiple members.
     organization = models.ForeignKey(
         Organization,
         on_delete=models.PROTECT,
         related_name="memberships",
     )
 
+    # Permissions are assigned per organization.
+    role = models.CharField(
+        max_length=20,
+        choices=Role.choices,
+        default=Role.VIEWER,
+    )
+
+    class Meta:
+        # Prevent duplicate memberships.
+        constraints: ClassVar[list[models.BaseConstraint]] = [
+            models.UniqueConstraint(
+                fields=["user", "organization"],
+                name="unique_user_organization_membership",
+            ),
+        ]
+
     def __str__(self):
-        return f"{self.user.username} - {self.organization.name}"
+        return (
+            f"{self.user.username} - "
+            f"{self.organization.name} - "
+            f"{self.get_role_display()}"
+        )
 
 
 class Task(models.Model):
