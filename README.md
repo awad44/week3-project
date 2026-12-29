@@ -123,6 +123,27 @@ Use `v1` or `v2` for `{version}`. Keep the trailing slash.
 GET and successful updates return **200**. POST returns **201**. DELETE returns **204** with no body. PUT requires the required writable fields. PATCH updates selected fields.
 
 ### Inputs and validation
+### Current user
+
+| Method | Endpoint | Description |
+|--------|----------|-------------|
+| GET | `/api/v1/me/` | Retrieve authenticated user and memberships |
+| GET | `/api/v2/me/` | Retrieve authenticated user and memberships |
+
+Requires a valid JWT access token.
+
+The endpoint returns the authenticated user's ID, username,
+organization memberships and organization-specific roles.
+
+- No organization selection is required.
+- Users without memberships receive an empty list.
+- Membership changes appear on the next request.
+- Responses include `Cache-Control: no-store`.
+- Anonymous requests return HTTP 401.
+- Write operations return HTTP 405 for authenticated users.
+
+The React frontend uses this endpoint after authentication
+to initialize the user profile and organization selector.
 
 - Projects require a trimmed `name` of 3–200 characters. Tasks require a trimmed `title` of 3–200 characters and a non-null `project` ID from the same organization.
 - Both descriptions allow up to 1,000 characters. A completed task needs a nonblank description, including when a PATCH changes only `completed`.

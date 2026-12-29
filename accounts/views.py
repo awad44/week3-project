@@ -4,15 +4,17 @@ from django.utils.decorators import method_decorator
 from django.views.decorators.csrf import csrf_protect
 from drf_spectacular.utils import extend_schema, inline_serializer
 from rest_framework import serializers, status
-from rest_framework.permissions import AllowAny
+from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
+from rest_framework_simplejwt.authentication import JWTAuthentication
 from rest_framework_simplejwt.exceptions import InvalidToken, TokenError
 from rest_framework_simplejwt.serializers import TokenObtainPairSerializer
 from rest_framework_simplejwt.tokens import RefreshToken
 from rest_framework_simplejwt.views import TokenObtainPairView, TokenRefreshView
 
 from .cookies import delete_refresh_cookie, get_refresh_cookie, set_refresh_cookie
+from .serializers import CurrentUserSerializer
 
 
 class CSRFTokenView(APIView):
@@ -248,3 +250,42 @@ class LogoutView(APIView):
         delete_refresh_cookie(response)
 
         return response
+
+
+# ==========================================
+# Current User Information
+# ==========================================
+
+
+class CurrentUserView(APIView):
+
+    # Authenticate using the JWT access token.
+    authentication_classes = (JWTAuthentication,)
+
+    # Only authenticated users can access this endpoint.
+    permission_classes = (IsAuthenticated,)
+
+    @extend_schema(
+        summary="Retrieve current user",
+        description=(
+            "Return the authenticated user's information, "
+            "organization memberships and organization-specific roles."
+        ),
+        tags=["Accounts"],
+        responses={
+            200: CurrentUserSerializer,
+            401: None,
+            429: None,
+        },
+    )
+    # GET /api/v1/me/
+    def get(self, request, *args, **kwargs):
+
+        # Always retrieve the authenticated user.
+        serializer = CurrentUserSerializer(request.user)
+
+        return Response(
+            serializer.data,
+            status=status.HTTP_200_OK,
+            headers={"Cache-Control": "no-store"},
+        )

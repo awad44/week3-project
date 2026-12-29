@@ -19,6 +19,27 @@ info:
     An inaccessible organization or insufficient role returns **403**. A record outside the
     selected organization returns **404** when the action is otherwise allowed.
 paths:
+  /api/v2/me/:
+    get:
+      operationId: v2_me_retrieve
+      description: Return the authenticated user's information, organization memberships
+        and organization-specific roles.
+      summary: Retrieve current user
+      tags:
+      - Accounts
+      security:
+      - jwtAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CurrentUser'
+          description: ''
+        '401':
+          description: No response body
+        '429':
+          description: No response body
   /api/v2/projects/:
     get:
       operationId: v2_projects_list
@@ -2019,6 +2040,24 @@ components:
           type: string
       required:
       - csrfToken
+    CurrentUser:
+      type: object
+      properties:
+        id:
+          type: integer
+          readOnly: true
+        username:
+          type: string
+          readOnly: true
+        memberships:
+          type: array
+          items:
+            $ref: '#/components/schemas/Membership'
+          readOnly: true
+      required:
+      - id
+      - memberships
+      - username
     ErrorDetail:
       type: object
       properties:
@@ -2042,6 +2081,20 @@ components:
       required:
       - access
       - csrfToken
+    Membership:
+      type: object
+      properties:
+        organization_id:
+          type: integer
+          readOnly: true
+        organization_name:
+          type: string
+          readOnly: true
+        role:
+          $ref: '#/components/schemas/RoleEnum'
+      required:
+      - organization_id
+      - organization_name
     PaginatedProjectList:
       type: object
       required:
@@ -2343,6 +2396,16 @@ components:
           type: string
       required:
       - access
+    RoleEnum:
+      enum:
+      - viewer
+      - editor
+      - manager
+      type: string
+      description: |-
+        * `viewer` - Viewer
+        * `editor` - Editor
+        * `manager` - Manager
     Task:
       type: object
       properties:

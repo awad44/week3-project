@@ -22,6 +22,8 @@ from drf_spectacular.views import (
     SpectacularSwaggerView,
 )
 
+from accounts.views import CurrentUserView
+
 # I recommend retiring all four legacy JWT endpoints for this React application
 # from rest_framework_simplejwt.views import (
 #     TokenBlacklistView,
@@ -83,6 +85,12 @@ urlpatterns = [
             "rest_framework.urls",
             namespace="rest_framework",
         ),
+    ),
+    # Current authenticated user
+    path(
+        "api/<str:version>/me/",
+        CurrentUserView.as_view(),
+        name="current-user",
     ),
     # Original API
     path("api/", include("tasks.urls")),
