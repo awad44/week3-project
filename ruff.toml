@@ -1,0 +1,4 @@
+# Django generates migration operations and dependencies as class-level lists.
+#- Created ruff.toml to exclude only generated migrations from RUF012.
+[lint.per-file-ignores]
+"**/migrations/*.py" = ["RUF012"]

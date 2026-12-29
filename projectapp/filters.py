@@ -19,4 +19,4 @@ class ProjectFilter(filters.FilterSet):
 
     class Meta:
         model = Project
-        fields = []
+        fields = ()

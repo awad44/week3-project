@@ -18,7 +18,7 @@ class ProjectSerializer(serializers.ModelSerializer):
 
     class Meta:
         model = Project
-        fields = [
+        fields = (
             "id",
             "name",
             "description",
@@ -27,8 +27,8 @@ class ProjectSerializer(serializers.ModelSerializer):
             "created_by_id",
             "created_by_username",
             "created_at",
-        ]
-        read_only_fields = ["id", "created_at"]
+        )
+        read_only_fields = ("id", "created_at")
 
     def validate_name(self, value):
         value = value.strip()
@@ -53,7 +53,7 @@ class ProjectV2Serializer(ProjectSerializer):
     task_count = serializers.SerializerMethodField()
 
     class Meta(ProjectSerializer.Meta):
-        fields = ProjectSerializer.Meta.fields + ["task_count"]
+        fields = ProjectSerializer.Meta.fields + ("task_count",)
 
     @extend_schema_field(int)
     # obj is the current Project

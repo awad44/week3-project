@@ -1,3 +1,5 @@
+from typing import ClassVar
+
 from rest_framework.permissions import SAFE_METHODS, BasePermission
 
 from tasks.models import OrganizationMembership
@@ -7,7 +9,7 @@ class ProjectRBACPermission(BasePermission):
 
     message = "You do not have permission to perform this project action."
 
-    permission_map = {
+    permission_map: ClassVar[dict[str, str]] = {
         "GET": "projectapp.view_project",
         "HEAD": "projectapp.view_project",
         "OPTIONS": "projectapp.view_project",

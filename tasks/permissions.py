@@ -1,3 +1,5 @@
+from typing import ClassVar
+
 from rest_framework.permissions import SAFE_METHODS, BasePermission
 
 from .models import OrganizationMembership
@@ -19,7 +21,7 @@ class TaskRBACPermission(BasePermission):
 
     message = "You do not have permission to perform this task action."
 
-    permission_map = {
+    permission_map: ClassVar[dict[str, str]] = {
         "GET": "tasks.view_task",
         "HEAD": "tasks.view_task",
         "OPTIONS": "tasks.view_task",

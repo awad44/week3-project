@@ -17,6 +17,6 @@ class TaskFilter(filters.FilterSet):
 
     class Meta:
         model = Task
-        fields = ["completed"]
+        fields = ("completed",)
         # model = Task — This FilterSet works with Task records.
-        # fields = ["completed"] — Automatically adds a filter for completed.
+        # fields = ("completed",) — Automatically adds a filter for completed.

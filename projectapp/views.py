@@ -101,13 +101,13 @@ class ProjectViewSet(viewsets.ModelViewSet):
     queryset = Project.objects.none()
     throttle_scope = "projects"
     serializer_class = ProjectSerializer
-    authentication_classes = [JWTAuthentication, SessionAuthentication]
-    permission_classes = [IsAuthenticated, ProjectRBACPermission]
+    authentication_classes = (JWTAuthentication, SessionAuthentication)
+    permission_classes = (IsAuthenticated, ProjectRBACPermission)
     pagination_class = TaskPageNumberPagination
-    filter_backends = [SearchFilter, OrderingFilter, DjangoFilterBackend]
-    search_fields = ["name", "description"]
-    ordering_fields = ["id", "name", "created_at"]
-    ordering = ["id"]
+    filter_backends = (SearchFilter, OrderingFilter, DjangoFilterBackend)
+    search_fields = ("name", "description")
+    ordering_fields = ("id", "name", "created_at")
+    ordering = ("id",)
     filterset_class = ProjectFilter
 
     def get_organization_id(self):

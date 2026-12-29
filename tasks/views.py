@@ -254,40 +254,40 @@ class TaskViewSet(viewsets.ModelViewSet):
     serializer_class = TaskSerializer
 
     # This tells DRF to use session-based authentication for this ViewSet.
-    authentication_classes = [JWTAuthentication, SessionAuthentication]
+    authentication_classes = (JWTAuthentication, SessionAuthentication)
 
     # This tells DRF to deny access when the requester is not authenticated.
-    permission_classes = [IsAuthenticated, TaskRBACPermission]
+    permission_classes = (IsAuthenticated, TaskRBACPermission)
 
     # Pagination from #8
     pagination_class = TaskPageNumberPagination
 
     # Filtering, searching, and ordering
-    filter_backends = [
+    filter_backends = (
         DjangoFilterBackend,
         SearchFilter,
         OrderingFilter,
-    ]
+    )
 
     # Filtering from #9
     filterset_class = TaskFilter
 
     # Searching from #9
-    search_fields = [
+    search_fields = (
         "title",
         "description",
-    ]
+    )
 
     # New: allowed ordering fields
-    ordering_fields = [
+    ordering_fields = (
         "id",
         "title",
         "completed",
         "created_at",
-    ]
+    )
 
     # New: default ordering
-    ordering = ["id"]
+    ordering = ("id",)
 
     # API versioning from #7
     def get_serializer_class(self):

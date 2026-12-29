@@ -36,7 +36,7 @@ class TaskSerializer(serializers.ModelSerializer):
     class Meta:
         model = Task
 
-        fields = [
+        fields = (
             "id",
             "title",
             "description",
@@ -50,12 +50,12 @@ class TaskSerializer(serializers.ModelSerializer):
             "organization_name",
             "project",
             "project_name",
-        ]
+        )
 
-        read_only_fields = [
+        read_only_fields = (
             "id",
             "created_at",
-        ]
+        )
 
     # 1. Validate one field: title
     def validate_title(self, value):
@@ -127,7 +127,7 @@ class TaskV2Serializer(TaskSerializer):
     title_length = serializers.SerializerMethodField()
 
     class Meta(TaskSerializer.Meta):
-        fields = TaskSerializer.Meta.fields + ["title_length"]
+        fields = TaskSerializer.Meta.fields + ("title_length",)
 
     # The new decorator tells the documentation generator that this method returns an integer.
     @extend_schema_field(int)

@@ -3,7 +3,7 @@ repos:
     hooks:
       - id: ruff
         name: Ruff Linter
-        entry: ruff check --fix --ignore RUF012 --no-cache
+        entry: ruff check --fix --no-cache
         language: system
         types: [python]
 
