@@ -1,88 +1,93 @@
 from rest_framework.permissions import SAFE_METHODS, BasePermission
 
 from .models import OrganizationMembership
+from .tenancy import get_active_membership
+
+Role = OrganizationMembership.Role
 
 
 class IsStaffOrReadOnly(BasePermission):
-
     message = "Only staff users can modify tasks."
 
     def has_permission(self, request, view):
-
         if request.method in SAFE_METHODS:
             return True
 
         return request.user.is_authenticated and request.user.is_staff
 
 
-class TaskRBACPermission(BasePermission):
+class MembershipPermission(BasePermission):
+    """Shared rules for task and project endpoints."""
 
-    message = "You do not have permission to perform this task action."
-
-    permission_map = {
-        "GET": "tasks.view_task",
-        "HEAD": "tasks.view_task",
-        "OPTIONS": "tasks.view_task",
-        "POST": "tasks.add_task",
-        "PUT": "tasks.change_task",
-        "PATCH": "tasks.change_task",
-        "DELETE": "tasks.delete_task",
-    }
-
+    # Determines whether the user can perform an action.
+    # Question: Am I allowed to perform this type of operation?
     def has_permission(self, request, view):
 
-        if not request.user.is_authenticated:
-            return False
+        # Check authentication and retrieve the active role.
+        role = get_active_membership(request).role
 
-        if not OrganizationMembership.objects.filter(user=request.user).exists():
-            return False
+        # All recognized roles can read tasks and projects.
+        if request.method in SAFE_METHODS:
+            return role in Role.values
 
-        required_permission = self.permission_map.get(request.method)
+        # Editors and managers can create and update records.
+        if request.method in ("POST", "PUT", "PATCH"):
+            return role in (Role.EDITOR, Role.MANAGER)
 
-        if required_permission is None:
-            return False
+        # Only managers can request deletion.
+        if request.method == "DELETE":
+            return role == Role.MANAGER
 
-        return request.user.has_perm(required_permission)
+        # Deny unsupported methods.
+        return False
 
+    # Determines whether the user can act on a specific record.
+    # Question: Am I allowed to perform this operation on this specific record?
     def has_object_permission(self, request, view, obj):
 
-        # 1. Check authentication
-        if not request.user.is_authenticated:
+        # 1. Get the authenticated user's verified membership.
+        membership = get_active_membership(request)
+
+        # 2. Check organization / tenant isolation.
+        # Even if the user belongs to both organizations.
+        if obj.organization_id != membership.organization_id:
             return False
 
-        # 2. Check organization / tenant isolation
-        belongs_to_organization = OrganizationMembership.objects.filter(
-            user=request.user,
-            organization_id=obj.organization_id,
-        ).exists()
-
-        if not belongs_to_organization:
-            return False
-
-        # 3. Allow reading within the organization
+        # 3. Allow reading within the active organization.
         if request.method in SAFE_METHODS:
-            return True
+            return membership.role in Role.values
 
-        # 4. Handle task updates
+        # 4. Handle task and project updates.
         if request.method in ("PUT", "PATCH"):
 
-            # Managers can update tasks in their organization
-            is_manager = (
-                request.user.is_superuser
-                or request.user.groups.filter(name="TaskManagers").exists()
-            )
-
-            if is_manager:
+            # Managers can update any record in their organization.
+            if membership.role == Role.MANAGER:
                 return True
 
-            # Check whether the authenticated user owns the task
-            is_owner = obj.owner_id == request.user.id
+            # Each app defines which records an editor can update.
+            return membership.role == Role.EDITOR and self.can_editor_update(
+                request, obj
+            )
 
-            # Editors can update only their own pending tasks
-            return is_owner and not obj.completed
+        # 5. Handle task and project deletion.
+        # Only managers can delete records in their organization.
+        return request.method == "DELETE" and membership.role == Role.MANAGER
 
-        # 5. Handle task deletion
-        if request.method == "DELETE":
-            return request.user.has_perm("tasks.delete_task")
-
+    # Default behavior: deny editor updates.
+    # Child classes override this method with their own rules.
+    def can_editor_update(self, request, obj):
         return False
+
+
+class TaskRBACPermission(MembershipPermission):
+    message = "You do not have permission to perform this task action."
+
+    # Override the parent method to apply task ownership rules.
+    def can_editor_update(self, request, obj):
+
+        # Check whether the authenticated user owns the task.
+        # Editors can update only their own pending tasks.
+        return obj.owner_id == request.user.pk and not obj.completed
+        # The task permission class overrides it.
+        # Application	Editor update condition
+        # Tasks	Own task and incomplete

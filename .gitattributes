@@ -1,0 +1,2 @@
+#Created .gitattributes to resolve YAML line-ending warnings.
+schema-v*.yaml text eol=lf

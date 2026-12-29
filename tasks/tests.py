@@ -1,6 +1,4 @@
 from django.contrib.auth import get_user_model
-from django.contrib.auth.models import Group, Permission
-from django.contrib.contenttypes.models import ContentType
 from django.core.cache import cache
 from rest_framework.test import APITestCase
 
@@ -52,100 +50,21 @@ class Week3APITests(APITestCase):
         # 3. ASSIGN ORGANIZATION MEMBERSHIPS
         # =====================================
 
-        for user, organization in [
-            (self.viewer, self.beta),
-            (self.editor, self.alpha),
-            (self.manager, self.alpha),
+        Role = OrganizationMembership.Role
+
+        for user, organization, role in [
+            (self.viewer, self.beta, Role.VIEWER),
+            (self.editor, self.alpha, Role.EDITOR),
+            (self.manager, self.alpha, Role.MANAGER),
         ]:
             OrganizationMembership.objects.create(
                 user=user,
                 organization=organization,
+                role=role,
             )
 
         # =====================================
-        # 4. CREATE RBAC GROUPS
-        # =====================================
-
-        task_type = ContentType.objects.get_for_model(Task)
-
-        task_role_permissions = {
-            "TaskViewers": [
-                "view_task",
-            ],
-            "TaskEditors": [
-                "view_task",
-                "add_task",
-                "change_task",
-            ],
-            "TaskManagers": [
-                "view_task",
-                "add_task",
-                "change_task",
-                "delete_task",
-            ],
-        }
-
-        groups = {}
-
-        # Create groups BEFORE assigning
-        # Project permissions to them.
-        for name, codenames in task_role_permissions.items():
-
-            group = Group.objects.create(name=name)
-
-            group.permissions.set(
-                Permission.objects.filter(
-                    content_type=task_type,
-                    codename__in=codenames,
-                )
-            )
-
-            groups[name] = group
-
-        # =====================================
-        # 5. ASSIGN PROJECT PERMISSIONS
-        # =====================================
-
-        project_type = ContentType.objects.get_for_model(Project)
-
-        project_role_permissions = {
-            "TaskViewers": [
-                "view_project",
-            ],
-            "TaskEditors": [
-                "view_project",
-                "add_project",
-                "change_project",
-            ],
-            "TaskManagers": [
-                "view_project",
-                "add_project",
-                "change_project",
-                "delete_project",
-            ],
-        }
-
-        for name, codenames in project_role_permissions.items():
-
-            groups[name].permissions.add(
-                *Permission.objects.filter(
-                    content_type=project_type,
-                    codename__in=codenames,
-                )
-            )
-
-        # =====================================
-        # 6. ASSIGN USERS TO GROUPS
-        # =====================================
-
-        self.viewer.groups.add(groups["TaskViewers"])
-
-        self.editor.groups.add(groups["TaskEditors"])
-
-        self.manager.groups.add(groups["TaskManagers"])
-
-        # =====================================
-        # 7. CREATE TEST PROJECTS
+        # 4. CREATE TEST PROJECTS
         # =====================================
 
         self.alpha_project = Project.objects.create(
@@ -163,7 +82,7 @@ class Week3APITests(APITestCase):
         )
 
         # =====================================
-        # 8. CREATE TEST TASKS
+        # 5. CREATE TEST TASKS
         # =====================================
 
         self.editor_task = Task.objects.create(

@@ -10,7 +10,7 @@ from drf_spectacular.utils import (
 )
 from rest_framework import status, viewsets
 from rest_framework.authentication import SessionAuthentication
-from rest_framework.exceptions import PermissionDenied, ValidationError
+from rest_framework.exceptions import ValidationError
 from rest_framework.filters import (
     OrderingFilter,
     SearchFilter,
@@ -22,16 +22,18 @@ from rest_framework_simplejwt.authentication import (
 )
 
 from .filters import TaskFilter
-from .models import OrganizationMembership, Task, TaskCreateIdempotency
+from .models import Task, TaskCreateIdempotency
 from .pagination import TaskPageNumberPagination
 from .permissions import TaskRBACPermission
+from .schema import OrganizationSchema
 from .serializers import (
     TaskSerializer,
     TaskV2Serializer,
 )
+from .tenancy import get_active_membership
 
 
-# CRUD routes provided by ModelViewSet; available under /api/ and /api/v1/:
+# CRUD routes provided by ModelViewSet under /api/, /api/v1/ and /api/v2/.
 # GET    /tasks/      -> list()
 # GET    /tasks/{id}/ -> retrieve()
 # POST   /tasks/      -> create()
@@ -42,86 +44,65 @@ from .serializers import (
     list=extend_schema(
         summary="List tasks",
         description=(
-            "Return paginated tasks belonging to the "
-            "authenticated user's organization. "
-            "Supports filtering, searching and ordering."
+            "All members can list tasks in the active organization. Supports "
+            "filtering, search, ordering and pagination."
         ),
         tags=["Tasks"],
     ),
     retrieve=extend_schema(
         summary="Retrieve a task",
         description=(
-            "Retrieve one task from the user's organization. "
-            "A task outside that organization is not visible."
+            "All members can read a task in the active organization. Records outside "
+            "it return 404."
         ),
         tags=["Tasks"],
     ),
     update=extend_schema(
         summary="Replace a task",
         description=(
-            "Update a task using PUT. Editors may modify "
-            "their own pending tasks. Managers may modify "
-            "tasks in their organization."
+            "Replace editable fields. Editors may update their own pending tasks. "
+            "Managers may update any task. The project must belong to the active "
+            "organization."
         ),
         tags=["Tasks"],
     ),
     partial_update=extend_schema(
         summary="Partially update a task",
         description=(
-            "Update selected task fields using PATCH. "
-            "Editors may modify only their own pending tasks. "
-            "Managers may modify any task in their organization."
+            "Update only the submitted fields. Editors may update their own pending "
+            "tasks. Managers may update any task. The project must belong to the "
+            "active organization."
         ),
         tags=["Tasks"],
     ),
     destroy=extend_schema(
         summary="Delete a task",
-        description=(
-            "Delete a task in the user's organization. "
-            "Requires the TaskManager role or equivalent "
-            "delete_task permission."
-        ),
+        description=("Only managers can delete tasks in the active organization."),
         tags=["Tasks"],
     ),
 )
 class TaskViewSet(viewsets.ModelViewSet):
+    schema = OrganizationSchema()
 
     # Database records
     queryset = Task.objects.none()
 
     throttle_scope = "tasks"
 
-    def get_organization_id(self):
-
-        user = self.request.user
-
-        if not user.is_authenticated:
-            return None
-
-        return (
-            OrganizationMembership.objects.filter(user=user)
-            .values_list("organization_id", flat=True)
-            .first()
-        )
-
+    # Controls which records the user can access.
     def get_queryset(self):
-
-        organization_id = self.get_organization_id()
-
-        if organization_id is None:
+        if getattr(self, "swagger_fake_view", False):
             return Task.objects.none()
+
+        organization_id = get_active_membership(self.request).organization_id
 
         return Task.objects.filter(organization_id=organization_id).order_by("id")
 
+    # Assigns trusted server-side ownership and organization.
     # POST create() calls this hook to set the organization and owner.
     def perform_create(self, serializer):
-
-        organization_id = self.get_organization_id()
-
-        if organization_id is None:
-            raise PermissionDenied("You are not assigned to an organization.")
         serializer.save(
-            organization_id=organization_id,
+            organization_id=get_active_membership(self.request).organization_id,
             owner=self.request.user,
         )
 
@@ -130,12 +111,10 @@ class TaskViewSet(viewsets.ModelViewSet):
     @extend_schema(
         summary="Create a task",
         description=(
-            "Create a task in the authenticated user's organization. "
-            "The server automatically assigns the owner and organization. "
-            "Requires task creation permission. "
-            "An optional Idempotency-Key prevents duplicate creation "
-            "when the same logical request is retried. "
-            "The same key with different data returns HTTP 409."
+            "Editors and managers can create a task in the active organization. "
+            "Select a project in that organization. The server assigns the owner. An "
+            "Idempotency-Key is scoped to the user, organization and resource. "
+            "Repeat the same data and API version to replay the original response."
         ),
         tags=["Tasks"],
         parameters=[
@@ -154,6 +133,8 @@ class TaskViewSet(viewsets.ModelViewSet):
     # POST create() adds Idempotency-Key handling, then saves through perform_create().
     def create(self, request, *args, **kwargs):
 
+        # Resolve the same organization for normal creation and retries.
+        organization_id = get_active_membership(request).organization_id
         key = request.headers.get("Idempotency-Key")
 
         # Preserve normal POST behavior when no key is given.
@@ -166,11 +147,6 @@ class TaskViewSet(viewsets.ModelViewSet):
             raise ValidationError(
                 {"Idempotency-Key": ["Key must contain 8 to 128 characters."]}
             )
-
-        organization_id = self.get_organization_id()
-
-        if organization_id is None:
-            raise PermissionDenied("You are not assigned to an organization.")
 
         # Validate the task using our existing serializer.
         serializer = self.get_serializer(data=request.data)
@@ -254,40 +230,40 @@ class TaskViewSet(viewsets.ModelViewSet):
     serializer_class = TaskSerializer
 
     # This tells DRF to use session-based authentication for this ViewSet.
-    authentication_classes = [JWTAuthentication, SessionAuthentication]
+    authentication_classes = (JWTAuthentication, SessionAuthentication)
 
     # This tells DRF to deny access when the requester is not authenticated.
-    permission_classes = [IsAuthenticated, TaskRBACPermission]
+    permission_classes = (IsAuthenticated, TaskRBACPermission)
 
     # Pagination from #8
     pagination_class = TaskPageNumberPagination
 
     # Filtering, searching, and ordering
-    filter_backends = [
+    filter_backends = (
         DjangoFilterBackend,
         SearchFilter,
         OrderingFilter,
-    ]
+    )
 
     # Filtering from #9
     filterset_class = TaskFilter
 
     # Searching from #9
-    search_fields = [
+    search_fields = (
         "title",
         "description",
-    ]
+    )
 
     # New: allowed ordering fields
-    ordering_fields = [
+    ordering_fields = (
         "id",
         "title",
         "completed",
         "created_at",
-    ]
+    )
 
     # New: default ordering
-    ordering = ["id"]
+    ordering = ("id",)
 
     # API versioning from #7
     def get_serializer_class(self):

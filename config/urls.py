@@ -21,36 +21,42 @@ from drf_spectacular.views import (
     SpectacularAPIView,
     SpectacularSwaggerView,
 )
-from rest_framework_simplejwt.views import (
-    TokenBlacklistView,
-    TokenObtainPairView,
-    TokenRefreshView,
-    TokenVerifyView,
-)
+
+from accounts.views import CurrentUserView
+
+# I recommend retiring all four legacy JWT endpoints for this React application
+# from rest_framework_simplejwt.views import (
+#     TokenBlacklistView,
+#     TokenObtainPairView,
+#     TokenRefreshView,
+#     TokenVerifyView,
+# )
 
 urlpatterns = [
     path("admin/", admin.site.urls),
+    # Browser authentication endpoints
+    path("api/auth/", include("accounts.urls")),
     # JWT Authentication
-    path(
-        "api/token/",
-        TokenObtainPairView.as_view(),
-        name="token_obtain_pair",
-    ),
-    path(
-        "api/token/refresh/",
-        TokenRefreshView.as_view(),
-        name="token_refresh",
-    ),
-    path(
-        "api/token/verify/",
-        TokenVerifyView.as_view(),
-        name="token_verify",
-    ),
-    path(
-        "api/token/blacklist/",
-        TokenBlacklistView.as_view(),
-        name="token_blacklist",
-    ),
+    # path(
+    #     "api/token/",
+    #     TokenObtainPairView.as_view(),
+    #     name="token_obtain_pair",
+    # ),
+    # path(
+    #     "api/token/refresh/",
+    #     TokenRefreshView.as_view(),
+    #     name="token_refresh",
+    # ),
+    # path(
+    #     "api/token/verify/",
+    #     TokenVerifyView.as_view(),
+    #     name="token_verify",
+    # ),
+    # path(
+    #     "api/token/blacklist/",
+    #     TokenBlacklistView.as_view(),
+    #     name="token_blacklist",
+    # ),
     # OpenAPI schema and Swagger UI must precede the version catch-all routes.
     path(
         "api/schema/v1/",
@@ -79,6 +85,12 @@ urlpatterns = [
             "rest_framework.urls",
             namespace="rest_framework",
         ),
+    ),
+    # Current authenticated user
+    path(
+        "api/<str:version>/me/",
+        CurrentUserView.as_view(),
+        name="current-user",
     ),
     # Original API
     path("api/", include("tasks.urls")),

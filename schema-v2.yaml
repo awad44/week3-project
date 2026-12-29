@@ -2,24 +2,61 @@ openapi: 3.0.3
 info:
   title: NERUOS Task Management API
   version: 1.0.0 (v2)
-  description: "\n    REST API built with Django REST Framework and PostgreSQL.\n\n
-    \   Features:\n    - JWT authentication with refresh-token rotation\n    - Role-Based
-    Access Control (Viewer, Editor, Manager)\n    - Organization / tenant isolation\n
-    \   - Task ownership and object-level permissions\n    - Pagination, filtering,
-    searching and ordering\n    - Input validation and structured error responses\n
-    \   - API throttling and idempotent task creation\n\n    Access rules:\n    -
-    Viewer: Read tasks in their organization.\n    - Editor: Create tasks and update
-    their own pending tasks.\n    - Manager: Create, update and delete tasks in their
-    organization.\n\n    All task endpoints require authentication.\n    "
+  description: |2
+
+    Sign in and authorize with your access token. Task and project requests use the role
+    on your membership in the selected organization.
+
+    **Switch organizations** by changing `X-Organization-ID` on each request. For example,
+    enter `1` for Alpha or `2` for Beta if those are their organization IDs.
+    Use the organization ID from Django Admin. With exactly one membership you can omit the header.
+
+    - **Viewer** can read tasks and projects.
+    - **Editor** can also create both, edit their own pending tasks and edit projects they created.
+    - **Manager** can also edit any record, delete tasks and delete empty projects.
+
+    A missing selection with multiple memberships or a malformed ID returns **400**.
+    An inaccessible organization or insufficient role returns **403**. A record outside the
+    selected organization returns **404** when the action is otherwise allowed.
 paths:
+  /api/v2/me/:
+    get:
+      operationId: v2_me_retrieve
+      description: Return the authenticated user's information, organization memberships
+        and organization-specific roles.
+      summary: Retrieve current user
+      tags:
+      - Accounts
+      security:
+      - jwtAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CurrentUser'
+          description: ''
+        '401':
+          description: No response body
+        '429':
+          description: No response body
   /api/v2/projects/:
     get:
       operationId: v2_projects_list
-      description: Return paginated projects belonging to the authenticated user's
-        organization. Supports filtering, searching and ordering. Requires project
-        view permission.
+      description: All members can list projects in the active organization. Supports
+        filtering, search, ordering and pagination.
       summary: List projects
       parameters:
+      - in: header
+        name: X-Organization-ID
+        schema:
+          type: integer
+          format: int64
+          minimum: 1
+          maximum: 9223372036854775807
+        description: Required if you belong to multiple organizations. With one membership
+          you may omit this header. Enter your organization ID on each request. Change
+          the ID to switch roles and data using the same access token.
       - in: query
         name: created_after
         schema:
@@ -70,12 +107,44 @@ paths:
               schema:
                 $ref: '#/components/schemas/PaginatedProjectV2List'
           description: ''
+        '400':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+          description: Invalid input or X-Organization-ID, or multiple memberships
+            without a selection.
+        '401':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+          description: Authentication credentials are missing or invalid.
+        '403':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+          description: No membership in the selected organization, insufficient role
+            or ownership, or failed session CSRF check.
+        '429':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+          description: Request limit reached. Respect Retry-After when present.
+        '404':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+          description: The requested page does not exist.
     post:
       operationId: v2_projects_create
-      description: Create a project in the authenticated user's organization. The
-        server sets the organization and creator. Requires project creation permission.
-        Reusing an Idempotency-Key with the same data returns the saved response;
-        using it with different data returns HTTP 409.
+      description: Editors and managers can create a project in the active organization.
+        The server assigns the creator. An Idempotency-Key is scoped to the user,
+        organization and resource. Repeat the same data and API version to replay
+        the original response.
       summary: Create a project
       parameters:
       - in: header
@@ -84,6 +153,16 @@ paths:
           type: string
         description: Unique key of 8 to 128 characters. Reuse it when retrying the
           same project creation request.
+      - in: header
+        name: X-Organization-ID
+        schema:
+          type: integer
+          format: int64
+          minimum: 1
+          maximum: 9223372036854775807
+        description: Required if you belong to multiple organizations. With one membership
+          you may omit this header. Enter your organization ID on each request. Change
+          the ID to switch roles and data using the same access token.
       tags:
       - Projects
       requestBody:
@@ -103,18 +182,67 @@ paths:
       - cookieAuth: []
       responses:
         '201':
+          headers:
+            Idempotency-Replayed:
+              schema:
+                type: boolean
+              description: For keyed requests, true means the original result was
+                returned.
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/ProjectV2'
           description: ''
+        '400':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+          description: Invalid input or X-Organization-ID, or multiple memberships
+            without a selection.
+        '401':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+          description: Authentication credentials are missing or invalid.
+        '403':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+          description: No membership in the selected organization, insufficient role
+            or ownership, or failed session CSRF check.
+        '429':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+          description: Request limit reached. Respect Retry-After when present.
+        '409':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+          description: This key was already used for different data or a different
+            API version in the same organization.
   /api/v2/projects/{id}/:
     get:
       operationId: v2_projects_retrieve
-      description: Return one project from the authenticated user's organization.
-        Projects in other organizations are not visible.
+      description: All members can read a project in the active organization. Records
+        outside it return 404.
       summary: Retrieve a project
       parameters:
+      - in: header
+        name: X-Organization-ID
+        schema:
+          type: integer
+          format: int64
+          minimum: 1
+          maximum: 9223372036854775807
+        description: Required if you belong to multiple organizations. With one membership
+          you may omit this header. Enter your organization ID on each request. Change
+          the ID to switch roles and data using the same access token.
       - in: path
         name: id
         schema:
@@ -133,12 +261,54 @@ paths:
               schema:
                 $ref: '#/components/schemas/ProjectV2'
           description: ''
+        '400':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+          description: Invalid input or X-Organization-ID, or multiple memberships
+            without a selection.
+        '401':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+          description: Authentication credentials are missing or invalid.
+        '403':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+          description: No membership in the selected organization, insufficient role
+            or ownership, or failed session CSRF check.
+        '429':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+          description: Request limit reached. Respect Retry-After when present.
+        '404':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+          description: Record not found in the active organization.
     put:
       operationId: v2_projects_update
-      description: Replace a project's editable fields using PUT. Requires project
-        change permission and access to the project.
+      description: Replace editable fields. Editors may update projects they created.
+        Managers may update any project in the active organization.
       summary: Replace a project
       parameters:
+      - in: header
+        name: X-Organization-ID
+        schema:
+          type: integer
+          format: int64
+          minimum: 1
+          maximum: 9223372036854775807
+        description: Required if you belong to multiple organizations. With one membership
+          you may omit this header. Enter your organization ID on each request. Change
+          the ID to switch roles and data using the same access token.
       - in: path
         name: id
         schema:
@@ -169,12 +339,54 @@ paths:
               schema:
                 $ref: '#/components/schemas/ProjectV2'
           description: ''
+        '400':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+          description: Invalid input or X-Organization-ID, or multiple memberships
+            without a selection.
+        '401':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+          description: Authentication credentials are missing or invalid.
+        '403':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+          description: No membership in the selected organization, insufficient role
+            or ownership, or failed session CSRF check.
+        '429':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+          description: Request limit reached. Respect Retry-After when present.
+        '404':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+          description: Record not found in the active organization.
     patch:
       operationId: v2_projects_partial_update
-      description: Update selected editable project fields using PATCH. Requires project
-        change permission and access to the project.
+      description: Update only the submitted fields. Editors may update projects they
+        created. Managers may update any project in the active organization.
       summary: Partially update a project
       parameters:
+      - in: header
+        name: X-Organization-ID
+        schema:
+          type: integer
+          format: int64
+          minimum: 1
+          maximum: 9223372036854775807
+        description: Required if you belong to multiple organizations. With one membership
+          you may omit this header. Enter your organization ID on each request. Change
+          the ID to switch roles and data using the same access token.
       - in: path
         name: id
         schema:
@@ -204,12 +416,54 @@ paths:
               schema:
                 $ref: '#/components/schemas/ProjectV2'
           description: ''
+        '400':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+          description: Invalid input or X-Organization-ID, or multiple memberships
+            without a selection.
+        '401':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+          description: Authentication credentials are missing or invalid.
+        '403':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+          description: No membership in the selected organization, insufficient role
+            or ownership, or failed session CSRF check.
+        '429':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+          description: Request limit reached. Respect Retry-After when present.
+        '404':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+          description: Record not found in the active organization.
     delete:
       operationId: v2_projects_destroy
-      description: Delete a project in the authenticated user's organization. Deletion
-        is rejected while the project contains tasks and requires project delete permission.
+      description: Only managers can delete empty projects in the active organization.
+        A project with tasks returns 400.
       summary: Delete a project
       parameters:
+      - in: header
+        name: X-Organization-ID
+        schema:
+          type: integer
+          format: int64
+          minimum: 1
+          maximum: 9223372036854775807
+        description: Required if you belong to multiple organizations. With one membership
+          you may omit this header. Enter your organization ID on each request. Change
+          the ID to switch roles and data using the same access token.
       - in: path
         name: id
         schema:
@@ -224,13 +478,55 @@ paths:
       responses:
         '204':
           description: No response body
+        '400':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+          description: Invalid input or X-Organization-ID, or multiple memberships
+            without a selection.
+        '401':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+          description: Authentication credentials are missing or invalid.
+        '403':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+          description: No membership in the selected organization, insufficient role
+            or ownership, or failed session CSRF check.
+        '429':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+          description: Request limit reached. Respect Retry-After when present.
+        '404':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+          description: Record not found in the active organization.
   /api/v2/tasks/:
     get:
       operationId: v2_tasks_list
-      description: Return paginated tasks belonging to the authenticated user's organization.
-        Supports filtering, searching and ordering.
+      description: All members can list tasks in the active organization. Supports
+        filtering, search, ordering and pagination.
       summary: List tasks
       parameters:
+      - in: header
+        name: X-Organization-ID
+        schema:
+          type: integer
+          format: int64
+          minimum: 1
+          maximum: 9223372036854775807
+        description: Required if you belong to multiple organizations. With one membership
+          you may omit this header. Enter your organization ID on each request. Change
+          the ID to switch roles and data using the same access token.
       - in: query
         name: completed
         schema:
@@ -285,12 +581,44 @@ paths:
               schema:
                 $ref: '#/components/schemas/PaginatedTaskV2List'
           description: ''
+        '400':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+          description: Invalid input or X-Organization-ID, or multiple memberships
+            without a selection.
+        '401':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+          description: Authentication credentials are missing or invalid.
+        '403':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+          description: No membership in the selected organization, insufficient role
+            or ownership, or failed session CSRF check.
+        '429':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+          description: Request limit reached. Respect Retry-After when present.
+        '404':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+          description: The requested page does not exist.
     post:
       operationId: v2_tasks_create
-      description: Create a task in the authenticated user's organization. The server
-        automatically assigns the owner and organization. Requires task creation permission.
-        An optional Idempotency-Key prevents duplicate creation when the same logical
-        request is retried. The same key with different data returns HTTP 409.
+      description: Editors and managers can create a task in the active organization.
+        Select a project in that organization. The server assigns the owner. An Idempotency-Key
+        is scoped to the user, organization and resource. Repeat the same data and
+        API version to replay the original response.
       summary: Create a task
       parameters:
       - in: header
@@ -299,6 +627,16 @@ paths:
           type: string
         description: Unique key of 8 to 128 characters. Reuse it when retrying the
           same task creation.
+      - in: header
+        name: X-Organization-ID
+        schema:
+          type: integer
+          format: int64
+          minimum: 1
+          maximum: 9223372036854775807
+        description: Required if you belong to multiple organizations. With one membership
+          you may omit this header. Enter your organization ID on each request. Change
+          the ID to switch roles and data using the same access token.
       tags:
       - Tasks
       requestBody:
@@ -318,18 +656,67 @@ paths:
       - cookieAuth: []
       responses:
         '201':
+          headers:
+            Idempotency-Replayed:
+              schema:
+                type: boolean
+              description: For keyed requests, true means the original result was
+                returned.
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/TaskV2'
           description: ''
+        '400':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+          description: Invalid input or X-Organization-ID, or multiple memberships
+            without a selection.
+        '401':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+          description: Authentication credentials are missing or invalid.
+        '403':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+          description: No membership in the selected organization, insufficient role
+            or ownership, or failed session CSRF check.
+        '429':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+          description: Request limit reached. Respect Retry-After when present.
+        '409':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+          description: This key was already used for different data or a different
+            API version in the same organization.
   /api/v2/tasks/{id}/:
     get:
       operationId: v2_tasks_retrieve
-      description: Retrieve one task from the user's organization. A task outside
-        that organization is not visible.
+      description: All members can read a task in the active organization. Records
+        outside it return 404.
       summary: Retrieve a task
       parameters:
+      - in: header
+        name: X-Organization-ID
+        schema:
+          type: integer
+          format: int64
+          minimum: 1
+          maximum: 9223372036854775807
+        description: Required if you belong to multiple organizations. With one membership
+          you may omit this header. Enter your organization ID on each request. Change
+          the ID to switch roles and data using the same access token.
       - in: path
         name: id
         schema:
@@ -348,12 +735,54 @@ paths:
               schema:
                 $ref: '#/components/schemas/TaskV2'
           description: ''
+        '400':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+          description: Invalid input or X-Organization-ID, or multiple memberships
+            without a selection.
+        '401':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+          description: Authentication credentials are missing or invalid.
+        '403':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+          description: No membership in the selected organization, insufficient role
+            or ownership, or failed session CSRF check.
+        '429':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+          description: Request limit reached. Respect Retry-After when present.
+        '404':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+          description: Record not found in the active organization.
     put:
       operationId: v2_tasks_update
-      description: Update a task using PUT. Editors may modify their own pending tasks.
-        Managers may modify tasks in their organization.
+      description: Replace editable fields. Editors may update their own pending tasks.
+        Managers may update any task. The project must belong to the active organization.
       summary: Replace a task
       parameters:
+      - in: header
+        name: X-Organization-ID
+        schema:
+          type: integer
+          format: int64
+          minimum: 1
+          maximum: 9223372036854775807
+        description: Required if you belong to multiple organizations. With one membership
+          you may omit this header. Enter your organization ID on each request. Change
+          the ID to switch roles and data using the same access token.
       - in: path
         name: id
         schema:
@@ -384,12 +813,55 @@ paths:
               schema:
                 $ref: '#/components/schemas/TaskV2'
           description: ''
+        '400':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+          description: Invalid input or X-Organization-ID, or multiple memberships
+            without a selection.
+        '401':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+          description: Authentication credentials are missing or invalid.
+        '403':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+          description: No membership in the selected organization, insufficient role
+            or ownership, or failed session CSRF check.
+        '429':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+          description: Request limit reached. Respect Retry-After when present.
+        '404':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+          description: Record not found in the active organization.
     patch:
       operationId: v2_tasks_partial_update
-      description: Update selected task fields using PATCH. Editors may modify only
-        their own pending tasks. Managers may modify any task in their organization.
+      description: Update only the submitted fields. Editors may update their own
+        pending tasks. Managers may update any task. The project must belong to the
+        active organization.
       summary: Partially update a task
       parameters:
+      - in: header
+        name: X-Organization-ID
+        schema:
+          type: integer
+          format: int64
+          minimum: 1
+          maximum: 9223372036854775807
+        description: Required if you belong to multiple organizations. With one membership
+          you may omit this header. Enter your organization ID on each request. Change
+          the ID to switch roles and data using the same access token.
       - in: path
         name: id
         schema:
@@ -419,12 +891,53 @@ paths:
               schema:
                 $ref: '#/components/schemas/TaskV2'
           description: ''
+        '400':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+          description: Invalid input or X-Organization-ID, or multiple memberships
+            without a selection.
+        '401':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+          description: Authentication credentials are missing or invalid.
+        '403':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+          description: No membership in the selected organization, insufficient role
+            or ownership, or failed session CSRF check.
+        '429':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+          description: Request limit reached. Respect Retry-After when present.
+        '404':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+          description: Record not found in the active organization.
     delete:
       operationId: v2_tasks_destroy
-      description: Delete a task in the user's organization. Requires the TaskManager
-        role or equivalent delete_task permission.
+      description: Only managers can delete tasks in the active organization.
       summary: Delete a task
       parameters:
+      - in: header
+        name: X-Organization-ID
+        schema:
+          type: integer
+          format: int64
+          minimum: 1
+          maximum: 9223372036854775807
+        description: Required if you belong to multiple organizations. With one membership
+          you may omit this header. Enter your organization ID on each request. Change
+          the ID to switch roles and data using the same access token.
       - in: path
         name: id
         schema:
@@ -438,15 +951,152 @@ paths:
       - cookieAuth: []
       responses:
         '204':
+          description: No response body
+        '400':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+          description: Invalid input or X-Organization-ID, or multiple memberships
+            without a selection.
+        '401':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+          description: Authentication credentials are missing or invalid.
+        '403':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+          description: No membership in the selected organization, insufficient role
+            or ownership, or failed session CSRF check.
+        '429':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+          description: Request limit reached. Respect Retry-After when present.
+        '404':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+          description: Record not found in the active organization.
+  /api/auth/csrf/:
+    get:
+      operationId: auth_csrf_retrieve
+      description: Generate a CSRF token and initialize the CSRF cookie for browser
+        authentication requests.
+      summary: Initialize CSRF protection
+      tags:
+      - Authentication
+      security:
+      - {}
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CSRFTokenResponse'
+          description: ''
+  /api/auth/login/:
+    post:
+      operationId: auth_login_create
+      description: Authenticate using username and password. Return an access token
+        in the response body and store the refresh token in an HttpOnly cookie. A
+        valid CSRF token is required.
+      summary: Login
+      tags:
+      - Authentication
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TokenObtainPair'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/TokenObtainPair'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/TokenObtainPair'
+        required: true
+      security:
+      - {}
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LoginResponse'
+          description: ''
+        '400':
+          description: No response body
+        '401':
+          description: No response body
+        '403':
+          description: No response body
+        '429':
+          description: No response body
+  /api/auth/logout/:
+    post:
+      operationId: auth_logout_create
+      description: Blacklist the current refresh token and delete the HttpOnly refresh
+        cookie. A valid CSRF token is required. Repeated logout requests are supported.
+      summary: Logout
+      tags:
+      - Authentication
+      security:
+      - {}
+      responses:
+        '204':
+          description: No response body
+        '403':
+          description: No response body
+        '429':
+          description: No response body
+  /api/auth/refresh/:
+    post:
+      operationId: auth_refresh_create
+      description: Generate a new access token using the refresh token stored in an
+        HttpOnly cookie. Rotate the refresh token and blacklist the old one. A valid
+        CSRF token is required.
+      summary: Refresh access token
+      tags:
+      - Authentication
+      security:
+      - {}
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RefreshResponse'
+          description: ''
+        '401':
+          description: No response body
+        '403':
+          description: No response body
+        '429':
           description: No response body
   /api/projects/:
     get:
       operationId: projects_list
-      description: Return paginated projects belonging to the authenticated user's
-        organization. Supports filtering, searching and ordering. Requires project
-        view permission.
+      description: All members can list projects in the active organization. Supports
+        filtering, search, ordering and pagination.
       summary: List projects
       parameters:
+      - in: header
+        name: X-Organization-ID
+        schema:
+          type: integer
+          format: int64
+          minimum: 1
+          maximum: 9223372036854775807
+        description: Required if you belong to multiple organizations. With one membership
+          you may omit this header. Enter your organization ID on each request. Change
+          the ID to switch roles and data using the same access token.
       - in: query
         name: created_after
         schema:
@@ -495,14 +1145,46 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/PaginatedProjectV2List'
+                $ref: '#/components/schemas/PaginatedProjectList'
           description: ''
+        '400':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+          description: Invalid input or X-Organization-ID, or multiple memberships
+            without a selection.
+        '401':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+          description: Authentication credentials are missing or invalid.
+        '403':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+          description: No membership in the selected organization, insufficient role
+            or ownership, or failed session CSRF check.
+        '429':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+          description: Request limit reached. Respect Retry-After when present.
+        '404':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+          description: The requested page does not exist.
     post:
       operationId: projects_create
-      description: Create a project in the authenticated user's organization. The
-        server sets the organization and creator. Requires project creation permission.
-        Reusing an Idempotency-Key with the same data returns the saved response;
-        using it with different data returns HTTP 409.
+      description: Editors and managers can create a project in the active organization.
+        The server assigns the creator. An Idempotency-Key is scoped to the user,
+        organization and resource. Repeat the same data and API version to replay
+        the original response.
       summary: Create a project
       parameters:
       - in: header
@@ -511,37 +1193,96 @@ paths:
           type: string
         description: Unique key of 8 to 128 characters. Reuse it when retrying the
           same project creation request.
+      - in: header
+        name: X-Organization-ID
+        schema:
+          type: integer
+          format: int64
+          minimum: 1
+          maximum: 9223372036854775807
+        description: Required if you belong to multiple organizations. With one membership
+          you may omit this header. Enter your organization ID on each request. Change
+          the ID to switch roles and data using the same access token.
       tags:
       - Projects
       requestBody:
         content:
           application/json:
             schema:
-              $ref: '#/components/schemas/ProjectV2'
+              $ref: '#/components/schemas/Project'
           application/x-www-form-urlencoded:
             schema:
-              $ref: '#/components/schemas/ProjectV2'
+              $ref: '#/components/schemas/Project'
           multipart/form-data:
             schema:
-              $ref: '#/components/schemas/ProjectV2'
+              $ref: '#/components/schemas/Project'
         required: true
       security:
       - jwtAuth: []
       - cookieAuth: []
       responses:
         '201':
+          headers:
+            Idempotency-Replayed:
+              schema:
+                type: boolean
+              description: For keyed requests, true means the original result was
+                returned.
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/ProjectV2'
+                $ref: '#/components/schemas/Project'
           description: ''
+        '400':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+          description: Invalid input or X-Organization-ID, or multiple memberships
+            without a selection.
+        '401':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+          description: Authentication credentials are missing or invalid.
+        '403':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+          description: No membership in the selected organization, insufficient role
+            or ownership, or failed session CSRF check.
+        '429':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+          description: Request limit reached. Respect Retry-After when present.
+        '409':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+          description: This key was already used for different data or a different
+            API version in the same organization.
   /api/projects/{id}/:
     get:
       operationId: projects_retrieve
-      description: Return one project from the authenticated user's organization.
-        Projects in other organizations are not visible.
+      description: All members can read a project in the active organization. Records
+        outside it return 404.
       summary: Retrieve a project
       parameters:
+      - in: header
+        name: X-Organization-ID
+        schema:
+          type: integer
+          format: int64
+          minimum: 1
+          maximum: 9223372036854775807
+        description: Required if you belong to multiple organizations. With one membership
+          you may omit this header. Enter your organization ID on each request. Change
+          the ID to switch roles and data using the same access token.
       - in: path
         name: id
         schema:
@@ -558,14 +1299,56 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/ProjectV2'
+                $ref: '#/components/schemas/Project'
           description: ''
+        '400':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+          description: Invalid input or X-Organization-ID, or multiple memberships
+            without a selection.
+        '401':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+          description: Authentication credentials are missing or invalid.
+        '403':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+          description: No membership in the selected organization, insufficient role
+            or ownership, or failed session CSRF check.
+        '429':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+          description: Request limit reached. Respect Retry-After when present.
+        '404':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+          description: Record not found in the active organization.
     put:
       operationId: projects_update
-      description: Replace a project's editable fields using PUT. Requires project
-        change permission and access to the project.
+      description: Replace editable fields. Editors may update projects they created.
+        Managers may update any project in the active organization.
       summary: Replace a project
       parameters:
+      - in: header
+        name: X-Organization-ID
+        schema:
+          type: integer
+          format: int64
+          minimum: 1
+          maximum: 9223372036854775807
+        description: Required if you belong to multiple organizations. With one membership
+          you may omit this header. Enter your organization ID on each request. Change
+          the ID to switch roles and data using the same access token.
       - in: path
         name: id
         schema:
@@ -578,13 +1361,13 @@ paths:
         content:
           application/json:
             schema:
-              $ref: '#/components/schemas/ProjectV2'
+              $ref: '#/components/schemas/Project'
           application/x-www-form-urlencoded:
             schema:
-              $ref: '#/components/schemas/ProjectV2'
+              $ref: '#/components/schemas/Project'
           multipart/form-data:
             schema:
-              $ref: '#/components/schemas/ProjectV2'
+              $ref: '#/components/schemas/Project'
         required: true
       security:
       - jwtAuth: []
@@ -594,14 +1377,56 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/ProjectV2'
+                $ref: '#/components/schemas/Project'
           description: ''
+        '400':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+          description: Invalid input or X-Organization-ID, or multiple memberships
+            without a selection.
+        '401':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+          description: Authentication credentials are missing or invalid.
+        '403':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+          description: No membership in the selected organization, insufficient role
+            or ownership, or failed session CSRF check.
+        '429':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+          description: Request limit reached. Respect Retry-After when present.
+        '404':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+          description: Record not found in the active organization.
     patch:
       operationId: projects_partial_update
-      description: Update selected editable project fields using PATCH. Requires project
-        change permission and access to the project.
+      description: Update only the submitted fields. Editors may update projects they
+        created. Managers may update any project in the active organization.
       summary: Partially update a project
       parameters:
+      - in: header
+        name: X-Organization-ID
+        schema:
+          type: integer
+          format: int64
+          minimum: 1
+          maximum: 9223372036854775807
+        description: Required if you belong to multiple organizations. With one membership
+          you may omit this header. Enter your organization ID on each request. Change
+          the ID to switch roles and data using the same access token.
       - in: path
         name: id
         schema:
@@ -614,13 +1439,13 @@ paths:
         content:
           application/json:
             schema:
-              $ref: '#/components/schemas/PatchedProjectV2'
+              $ref: '#/components/schemas/PatchedProject'
           application/x-www-form-urlencoded:
             schema:
-              $ref: '#/components/schemas/PatchedProjectV2'
+              $ref: '#/components/schemas/PatchedProject'
           multipart/form-data:
             schema:
-              $ref: '#/components/schemas/PatchedProjectV2'
+              $ref: '#/components/schemas/PatchedProject'
       security:
       - jwtAuth: []
       - cookieAuth: []
@@ -629,14 +1454,56 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/ProjectV2'
+                $ref: '#/components/schemas/Project'
           description: ''
+        '400':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+          description: Invalid input or X-Organization-ID, or multiple memberships
+            without a selection.
+        '401':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+          description: Authentication credentials are missing or invalid.
+        '403':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+          description: No membership in the selected organization, insufficient role
+            or ownership, or failed session CSRF check.
+        '429':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+          description: Request limit reached. Respect Retry-After when present.
+        '404':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+          description: Record not found in the active organization.
     delete:
       operationId: projects_destroy
-      description: Delete a project in the authenticated user's organization. Deletion
-        is rejected while the project contains tasks and requires project delete permission.
+      description: Only managers can delete empty projects in the active organization.
+        A project with tasks returns 400.
       summary: Delete a project
       parameters:
+      - in: header
+        name: X-Organization-ID
+        schema:
+          type: integer
+          format: int64
+          minimum: 1
+          maximum: 9223372036854775807
+        description: Required if you belong to multiple organizations. With one membership
+          you may omit this header. Enter your organization ID on each request. Change
+          the ID to switch roles and data using the same access token.
       - in: path
         name: id
         schema:
@@ -651,13 +1518,55 @@ paths:
       responses:
         '204':
           description: No response body
+        '400':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+          description: Invalid input or X-Organization-ID, or multiple memberships
+            without a selection.
+        '401':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+          description: Authentication credentials are missing or invalid.
+        '403':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+          description: No membership in the selected organization, insufficient role
+            or ownership, or failed session CSRF check.
+        '429':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+          description: Request limit reached. Respect Retry-After when present.
+        '404':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+          description: Record not found in the active organization.
   /api/tasks/:
     get:
       operationId: tasks_list
-      description: Return paginated tasks belonging to the authenticated user's organization.
-        Supports filtering, searching and ordering.
+      description: All members can list tasks in the active organization. Supports
+        filtering, search, ordering and pagination.
       summary: List tasks
       parameters:
+      - in: header
+        name: X-Organization-ID
+        schema:
+          type: integer
+          format: int64
+          minimum: 1
+          maximum: 9223372036854775807
+        description: Required if you belong to multiple organizations. With one membership
+          you may omit this header. Enter your organization ID on each request. Change
+          the ID to switch roles and data using the same access token.
       - in: query
         name: completed
         schema:
@@ -710,14 +1619,46 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/PaginatedTaskV2List'
+                $ref: '#/components/schemas/PaginatedTaskList'
           description: ''
+        '400':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+          description: Invalid input or X-Organization-ID, or multiple memberships
+            without a selection.
+        '401':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+          description: Authentication credentials are missing or invalid.
+        '403':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+          description: No membership in the selected organization, insufficient role
+            or ownership, or failed session CSRF check.
+        '429':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+          description: Request limit reached. Respect Retry-After when present.
+        '404':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+          description: The requested page does not exist.
     post:
       operationId: tasks_create
-      description: Create a task in the authenticated user's organization. The server
-        automatically assigns the owner and organization. Requires task creation permission.
-        An optional Idempotency-Key prevents duplicate creation when the same logical
-        request is retried. The same key with different data returns HTTP 409.
+      description: Editors and managers can create a task in the active organization.
+        Select a project in that organization. The server assigns the owner. An Idempotency-Key
+        is scoped to the user, organization and resource. Repeat the same data and
+        API version to replay the original response.
       summary: Create a task
       parameters:
       - in: header
@@ -726,37 +1667,96 @@ paths:
           type: string
         description: Unique key of 8 to 128 characters. Reuse it when retrying the
           same task creation.
+      - in: header
+        name: X-Organization-ID
+        schema:
+          type: integer
+          format: int64
+          minimum: 1
+          maximum: 9223372036854775807
+        description: Required if you belong to multiple organizations. With one membership
+          you may omit this header. Enter your organization ID on each request. Change
+          the ID to switch roles and data using the same access token.
       tags:
       - Tasks
       requestBody:
         content:
           application/json:
             schema:
-              $ref: '#/components/schemas/TaskV2'
+              $ref: '#/components/schemas/Task'
           application/x-www-form-urlencoded:
             schema:
-              $ref: '#/components/schemas/TaskV2'
+              $ref: '#/components/schemas/Task'
           multipart/form-data:
             schema:
-              $ref: '#/components/schemas/TaskV2'
+              $ref: '#/components/schemas/Task'
         required: true
       security:
       - jwtAuth: []
       - cookieAuth: []
       responses:
         '201':
+          headers:
+            Idempotency-Replayed:
+              schema:
+                type: boolean
+              description: For keyed requests, true means the original result was
+                returned.
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/TaskV2'
+                $ref: '#/components/schemas/Task'
           description: ''
+        '400':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+          description: Invalid input or X-Organization-ID, or multiple memberships
+            without a selection.
+        '401':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+          description: Authentication credentials are missing or invalid.
+        '403':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+          description: No membership in the selected organization, insufficient role
+            or ownership, or failed session CSRF check.
+        '429':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+          description: Request limit reached. Respect Retry-After when present.
+        '409':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+          description: This key was already used for different data or a different
+            API version in the same organization.
   /api/tasks/{id}/:
     get:
       operationId: tasks_retrieve
-      description: Retrieve one task from the user's organization. A task outside
-        that organization is not visible.
+      description: All members can read a task in the active organization. Records
+        outside it return 404.
       summary: Retrieve a task
       parameters:
+      - in: header
+        name: X-Organization-ID
+        schema:
+          type: integer
+          format: int64
+          minimum: 1
+          maximum: 9223372036854775807
+        description: Required if you belong to multiple organizations. With one membership
+          you may omit this header. Enter your organization ID on each request. Change
+          the ID to switch roles and data using the same access token.
       - in: path
         name: id
         schema:
@@ -773,14 +1773,56 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/TaskV2'
+                $ref: '#/components/schemas/Task'
           description: ''
+        '400':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+          description: Invalid input or X-Organization-ID, or multiple memberships
+            without a selection.
+        '401':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+          description: Authentication credentials are missing or invalid.
+        '403':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+          description: No membership in the selected organization, insufficient role
+            or ownership, or failed session CSRF check.
+        '429':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+          description: Request limit reached. Respect Retry-After when present.
+        '404':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+          description: Record not found in the active organization.
     put:
       operationId: tasks_update
-      description: Update a task using PUT. Editors may modify their own pending tasks.
-        Managers may modify tasks in their organization.
+      description: Replace editable fields. Editors may update their own pending tasks.
+        Managers may update any task. The project must belong to the active organization.
       summary: Replace a task
       parameters:
+      - in: header
+        name: X-Organization-ID
+        schema:
+          type: integer
+          format: int64
+          minimum: 1
+          maximum: 9223372036854775807
+        description: Required if you belong to multiple organizations. With one membership
+          you may omit this header. Enter your organization ID on each request. Change
+          the ID to switch roles and data using the same access token.
       - in: path
         name: id
         schema:
@@ -793,13 +1835,13 @@ paths:
         content:
           application/json:
             schema:
-              $ref: '#/components/schemas/TaskV2'
+              $ref: '#/components/schemas/Task'
           application/x-www-form-urlencoded:
             schema:
-              $ref: '#/components/schemas/TaskV2'
+              $ref: '#/components/schemas/Task'
           multipart/form-data:
             schema:
-              $ref: '#/components/schemas/TaskV2'
+              $ref: '#/components/schemas/Task'
         required: true
       security:
       - jwtAuth: []
@@ -809,14 +1851,57 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/TaskV2'
+                $ref: '#/components/schemas/Task'
           description: ''
+        '400':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+          description: Invalid input or X-Organization-ID, or multiple memberships
+            without a selection.
+        '401':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+          description: Authentication credentials are missing or invalid.
+        '403':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+          description: No membership in the selected organization, insufficient role
+            or ownership, or failed session CSRF check.
+        '429':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+          description: Request limit reached. Respect Retry-After when present.
+        '404':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+          description: Record not found in the active organization.
     patch:
       operationId: tasks_partial_update
-      description: Update selected task fields using PATCH. Editors may modify only
-        their own pending tasks. Managers may modify any task in their organization.
+      description: Update only the submitted fields. Editors may update their own
+        pending tasks. Managers may update any task. The project must belong to the
+        active organization.
       summary: Partially update a task
       parameters:
+      - in: header
+        name: X-Organization-ID
+        schema:
+          type: integer
+          format: int64
+          minimum: 1
+          maximum: 9223372036854775807
+        description: Required if you belong to multiple organizations. With one membership
+          you may omit this header. Enter your organization ID on each request. Change
+          the ID to switch roles and data using the same access token.
       - in: path
         name: id
         schema:
@@ -829,13 +1914,13 @@ paths:
         content:
           application/json:
             schema:
-              $ref: '#/components/schemas/PatchedTaskV2'
+              $ref: '#/components/schemas/PatchedTask'
           application/x-www-form-urlencoded:
             schema:
-              $ref: '#/components/schemas/PatchedTaskV2'
+              $ref: '#/components/schemas/PatchedTask'
           multipart/form-data:
             schema:
-              $ref: '#/components/schemas/PatchedTaskV2'
+              $ref: '#/components/schemas/PatchedTask'
       security:
       - jwtAuth: []
       - cookieAuth: []
@@ -844,14 +1929,55 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/TaskV2'
+                $ref: '#/components/schemas/Task'
           description: ''
+        '400':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+          description: Invalid input or X-Organization-ID, or multiple memberships
+            without a selection.
+        '401':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+          description: Authentication credentials are missing or invalid.
+        '403':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+          description: No membership in the selected organization, insufficient role
+            or ownership, or failed session CSRF check.
+        '429':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+          description: Request limit reached. Respect Retry-After when present.
+        '404':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+          description: Record not found in the active organization.
     delete:
       operationId: tasks_destroy
-      description: Delete a task in the user's organization. Requires the TaskManager
-        role or equivalent delete_task permission.
+      description: Only managers can delete tasks in the active organization.
       summary: Delete a task
       parameters:
+      - in: header
+        name: X-Organization-ID
+        schema:
+          type: integer
+          format: int64
+          minimum: 1
+          maximum: 9223372036854775807
+        description: Required if you belong to multiple organizations. With one membership
+          you may omit this header. Enter your organization ID on each request. Change
+          the ID to switch roles and data using the same access token.
       - in: path
         name: id
         schema:
@@ -866,116 +1992,132 @@ paths:
       responses:
         '204':
           description: No response body
-  /api/token/:
-    post:
-      operationId: token_create
-      description: |-
-        Takes a set of user credentials and returns an access and refresh JSON web
-        token pair to prove the authentication of those credentials.
-      tags:
-      - token
-      requestBody:
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/TokenObtainPair'
-          application/x-www-form-urlencoded:
-            schema:
-              $ref: '#/components/schemas/TokenObtainPair'
-          multipart/form-data:
-            schema:
-              $ref: '#/components/schemas/TokenObtainPair'
-        required: true
-      responses:
-        '200':
+        '400':
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/TokenObtainPair'
-          description: ''
-  /api/token/blacklist/:
-    post:
-      operationId: token_blacklist_create
-      description: |-
-        Takes a token and blacklists it. Must be used with the
-        `rest_framework_simplejwt.token_blacklist` app installed.
-      tags:
-      - token
-      requestBody:
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/TokenBlacklist'
-          application/x-www-form-urlencoded:
-            schema:
-              $ref: '#/components/schemas/TokenBlacklist'
-          multipart/form-data:
-            schema:
-              $ref: '#/components/schemas/TokenBlacklist'
-        required: true
-      responses:
-        '200':
+                $ref: '#/components/schemas/APIError'
+          description: Invalid input or X-Organization-ID, or multiple memberships
+            without a selection.
+        '401':
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/TokenBlacklist'
-          description: ''
-  /api/token/refresh/:
-    post:
-      operationId: token_refresh_create
-      description: |-
-        Takes a refresh type JSON web token and returns an access type JSON web
-        token if the refresh token is valid.
-      tags:
-      - token
-      requestBody:
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/TokenRefresh'
-          application/x-www-form-urlencoded:
-            schema:
-              $ref: '#/components/schemas/TokenRefresh'
-          multipart/form-data:
-            schema:
-              $ref: '#/components/schemas/TokenRefresh'
-        required: true
-      responses:
-        '200':
+                $ref: '#/components/schemas/APIError'
+          description: Authentication credentials are missing or invalid.
+        '403':
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/TokenRefresh'
-          description: ''
-  /api/token/verify/:
-    post:
-      operationId: token_verify_create
-      description: |-
-        Takes a token and indicates if it is valid.  This view provides no
-        information about a token's fitness for a particular use.
-      tags:
-      - token
-      requestBody:
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/TokenVerify'
-          application/x-www-form-urlencoded:
-            schema:
-              $ref: '#/components/schemas/TokenVerify'
-          multipart/form-data:
-            schema:
-              $ref: '#/components/schemas/TokenVerify'
-        required: true
-      responses:
-        '200':
+                $ref: '#/components/schemas/APIError'
+          description: No membership in the selected organization, insufficient role
+            or ownership, or failed session CSRF check.
+        '429':
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/TokenVerify'
-          description: ''
+                $ref: '#/components/schemas/APIError'
+          description: Request limit reached. Respect Retry-After when present.
+        '404':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+          description: Record not found in the active organization.
 components:
   schemas:
+    APIError:
+      type: object
+      properties:
+        error:
+          $ref: '#/components/schemas/ErrorDetail'
+      required:
+      - error
+    CSRFTokenResponse:
+      type: object
+      properties:
+        csrfToken:
+          type: string
+      required:
+      - csrfToken
+    CurrentUser:
+      type: object
+      properties:
+        id:
+          type: integer
+          readOnly: true
+        username:
+          type: string
+          readOnly: true
+        memberships:
+          type: array
+          items:
+            $ref: '#/components/schemas/Membership'
+          readOnly: true
+      required:
+      - id
+      - memberships
+      - username
+    ErrorDetail:
+      type: object
+      properties:
+        code:
+          type: string
+        message:
+          type: string
+        details:
+          nullable: true
+      required:
+      - code
+      - details
+      - message
+    LoginResponse:
+      type: object
+      properties:
+        access:
+          type: string
+        csrfToken:
+          type: string
+      required:
+      - access
+      - csrfToken
+    Membership:
+      type: object
+      properties:
+        organization_id:
+          type: integer
+          readOnly: true
+        organization_name:
+          type: string
+          readOnly: true
+        role:
+          $ref: '#/components/schemas/RoleEnum'
+      required:
+      - organization_id
+      - organization_name
+    PaginatedProjectList:
+      type: object
+      required:
+      - count
+      - results
+      properties:
+        count:
+          type: integer
+          example: 123
+        next:
+          type: string
+          nullable: true
+          format: uri
+          example: http://api.example.org/accounts/?page=4
+        previous:
+          type: string
+          nullable: true
+          format: uri
+          example: http://api.example.org/accounts/?page=2
+        results:
+          type: array
+          items:
+            $ref: '#/components/schemas/Project'
     PaginatedProjectV2List:
       type: object
       required:
@@ -999,6 +2141,29 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/ProjectV2'
+    PaginatedTaskList:
+      type: object
+      required:
+      - count
+      - results
+      properties:
+        count:
+          type: integer
+          example: 123
+        next:
+          type: string
+          nullable: true
+          format: uri
+          example: http://api.example.org/accounts/?page=4
+        previous:
+          type: string
+          nullable: true
+          format: uri
+          example: http://api.example.org/accounts/?page=2
+        results:
+          type: array
+          items:
+            $ref: '#/components/schemas/Task'
     PaginatedTaskV2List:
       type: object
       required:
@@ -1022,6 +2187,33 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/TaskV2'
+    PatchedProject:
+      type: object
+      properties:
+        id:
+          type: integer
+          readOnly: true
+        name:
+          type: string
+          maxLength: 200
+        description:
+          type: string
+        organization_id:
+          type: integer
+          readOnly: true
+        organization_name:
+          type: string
+          readOnly: true
+        created_by_id:
+          type: integer
+          readOnly: true
+        created_by_username:
+          type: string
+          readOnly: true
+        created_at:
+          type: string
+          format: date-time
+          readOnly: true
     PatchedProjectV2:
       type: object
       properties:
@@ -1051,6 +2243,40 @@ components:
           readOnly: true
         task_count:
           type: integer
+          readOnly: true
+    PatchedTask:
+      type: object
+      properties:
+        id:
+          type: integer
+          readOnly: true
+        title:
+          type: string
+          maxLength: 200
+        description:
+          type: string
+        completed:
+          type: boolean
+        created_at:
+          type: string
+          format: date-time
+          readOnly: true
+        owner_id:
+          type: integer
+          readOnly: true
+        owner_username:
+          type: string
+          readOnly: true
+        organization_id:
+          type: integer
+          readOnly: true
+        organization_name:
+          type: string
+          readOnly: true
+        project:
+          type: integer
+        project_name:
+          type: string
           readOnly: true
     PatchedTaskV2:
       type: object
@@ -1089,6 +2315,41 @@ components:
         title_length:
           type: integer
           readOnly: true
+    Project:
+      type: object
+      properties:
+        id:
+          type: integer
+          readOnly: true
+        name:
+          type: string
+          maxLength: 200
+        description:
+          type: string
+        organization_id:
+          type: integer
+          readOnly: true
+        organization_name:
+          type: string
+          readOnly: true
+        created_by_id:
+          type: integer
+          readOnly: true
+        created_by_username:
+          type: string
+          readOnly: true
+        created_at:
+          type: string
+          format: date-time
+          readOnly: true
+      required:
+      - created_at
+      - created_by_id
+      - created_by_username
+      - id
+      - name
+      - organization_id
+      - organization_name
     ProjectV2:
       type: object
       properties:
@@ -1128,6 +2389,67 @@ components:
       - organization_id
       - organization_name
       - task_count
+    RefreshResponse:
+      type: object
+      properties:
+        access:
+          type: string
+      required:
+      - access
+    RoleEnum:
+      enum:
+      - viewer
+      - editor
+      - manager
+      type: string
+      description: |-
+        * `viewer` - Viewer
+        * `editor` - Editor
+        * `manager` - Manager
+    Task:
+      type: object
+      properties:
+        id:
+          type: integer
+          readOnly: true
+        title:
+          type: string
+          maxLength: 200
+        description:
+          type: string
+        completed:
+          type: boolean
+        created_at:
+          type: string
+          format: date-time
+          readOnly: true
+        owner_id:
+          type: integer
+          readOnly: true
+        owner_username:
+          type: string
+          readOnly: true
+        organization_id:
+          type: integer
+          readOnly: true
+        organization_name:
+          type: string
+          readOnly: true
+        project:
+          type: integer
+        project_name:
+          type: string
+          readOnly: true
+      required:
+      - created_at
+      - id
+      - organization_id
+      - organization_name
+      - owner_id
+      - owner_username
+      - project
+      - project_name
+      - title
     TaskV2:
       type: object
       properties:
@@ -1176,14 +2498,6 @@ components:
       - project_name
       - title
       - title_length
-    TokenBlacklist:
-      type: object
-      properties:
-        refresh:
-          type: string
-          writeOnly: true
-      required:
-      - refresh
     TokenObtainPair:
       type: object
       properties:
@@ -1204,25 +2518,6 @@ components:
       - password
       - refresh
       - username
-    TokenRefresh:
-      type: object
-      properties:
-        access:
-          type: string
-          readOnly: true
-        refresh:
-          type: string
-      required:
-      - access
-      - refresh
-    TokenVerify:
-      type: object
-      properties:
-        token:
-          type: string
-          writeOnly: true
-      required:
-      - token
   securitySchemes:
     cookieAuth:
       type: apiKey

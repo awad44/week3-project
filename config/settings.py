@@ -14,6 +14,7 @@ import os
 from datetime import timedelta
 from pathlib import Path
 
+from corsheaders.defaults import default_headers
 from dotenv import load_dotenv
 
 # Build paths inside the project like this: BASE_DIR / 'subdir'.
@@ -24,14 +25,78 @@ load_dotenv(BASE_DIR / ".env")
 # Quick-start development settings - unsuitable for production
 # See https://docs.djangoproject.com/en/5.2/howto/deployment/checklist/
 
-# SECURITY WARNING: keep the secret key used in production secret!
-SECRET_KEY = "django-insecure-0#@qb=8dn3*oj@_)zt+r(%z0@%nv27+v-)u%cqs(g=b1z-24v*"
+# Load Django secret key from environment
+SECRET_KEY = os.environ["SECRET_KEY"]
 
-# SECURITY WARNING: don't run with debug turned on in production!
-DEBUG = True
+# Enable debug mode only when explicitly requested
+DEBUG = os.getenv("DEBUG", "False").strip().lower() == "true"
 
-ALLOWED_HOSTS = []
 
+# Load permitted hostnames from environment variables
+ALLOWED_HOSTS = [
+    host.strip() for host in os.getenv("ALLOWED_HOSTS", "").split(",") if host.strip()
+]
+
+# ==========================================
+# CORS Configuration
+# ==========================================
+
+# Load trusted frontend origins from environment
+CORS_ALLOWED_ORIGINS = [
+    origin.strip()
+    for origin in os.getenv("CORS_ALLOWED_ORIGINS", "").split(",")
+    if origin.strip()
+]
+
+# Reject unrestricted cross-origin access
+CORS_ALLOW_ALL_ORIGINS = False
+
+# Apply CORS only to API endpoints
+CORS_URLS_REGEX = r"^/api/.*$"
+
+# Extend default headers with our custom API headers
+CORS_ALLOW_HEADERS = (
+    *default_headers,
+    "idempotency-key",
+    "x-organization-id",
+)
+
+# Allow React to read specific response headers
+CORS_EXPOSE_HEADERS = [
+    "Idempotency-Replayed",
+    "Retry-After",
+]
+
+# Allow trusted frontend origins to send cookies
+CORS_ALLOW_CREDENTIALS = True
+
+
+# ==========================================
+# CSRF and Cookie Security
+# ==========================================
+
+# Trusted frontend origins for unsafe requests
+CSRF_TRUSTED_ORIGINS = [
+    origin.strip()
+    for origin in os.getenv("CSRF_TRUSTED_ORIGINS", "").split(",")
+    if origin.strip()
+]
+
+# Require HTTPS by default
+COOKIE_SECURE = os.getenv("COOKIE_SECURE", "True").strip().lower() == "true"
+
+# Always require secure cookies outside debug mode
+if not DEBUG:
+    COOKIE_SECURE = True
+
+# CSRF cookie configuration
+CSRF_COOKIE_SECURE = COOKIE_SECURE
+CSRF_COOKIE_SAMESITE = "Lax"
+
+# Django session cookie configuration
+SESSION_COOKIE_SECURE = COOKIE_SECURE
+SESSION_COOKIE_HTTPONLY = True
+SESSION_COOKIE_SAMESITE = "Lax"
 
 # Application definition
 
@@ -42,6 +107,8 @@ INSTALLED_APPS = [
     "django.contrib.sessions",
     "django.contrib.messages",
     "django.contrib.staticfiles",
+    # Handle cross-origin requests from React
+    "corsheaders",
     # swagger
     "drf_spectacular",
     # Third-party
@@ -52,10 +119,14 @@ INSTALLED_APPS = [
     # Our application
     "tasks",
     "projectapp",
+    # Authentication and account management
+    "accounts.apps.AccountsConfig",
 ]
 
 MIDDLEWARE = [
     "django.middleware.security.SecurityMiddleware",
+    # Add CORS headers to HTTP responses
+    "corsheaders.middleware.CorsMiddleware",
     "django.contrib.sessions.middleware.SessionMiddleware",
     "django.middleware.common.CommonMiddleware",
     "django.middleware.csrf.CsrfViewMiddleware",
@@ -170,27 +241,53 @@ SIMPLE_JWT = {
     "AUTH_HEADER_TYPES": ("Bearer",),
 }
 
+# ==========================================
+# JWT Refresh Cookie Configuration
+# ==========================================
+
+# Cookie name
+JWT_REFRESH_COOKIE_NAME = os.getenv(
+    "JWT_REFRESH_COOKIE_NAME",
+    "refresh_token",
+)
+
+# Prevent JavaScript from reading the refresh token
+JWT_REFRESH_COOKIE_HTTPONLY = True
+
+# Require HTTPS in production
+JWT_REFRESH_COOKIE_SECURE = COOKIE_SECURE
+
+# Restrict cross-site cookie transmission
+JWT_REFRESH_COOKIE_SAMESITE = os.getenv(
+    "JWT_REFRESH_COOKIE_SAMESITE",
+    "Lax",
+)
+
+# Send the refresh cookie only to authentication routes
+JWT_REFRESH_COOKIE_PATH = "/api/auth/"
+
+# Match the refresh token lifetime in seconds
+JWT_REFRESH_COOKIE_MAX_AGE = int(SIMPLE_JWT["REFRESH_TOKEN_LIFETIME"].total_seconds())
+
+
 SPECTACULAR_SETTINGS = {
     "TITLE": "NERUOS Task Management API",
     "DESCRIPTION": """
-    REST API built with Django REST Framework and PostgreSQL.
+Sign in and authorize with your access token. Task and project requests use the role
+on your membership in the selected organization.
 
-    Features:
-    - JWT authentication with refresh-token rotation
-    - Role-Based Access Control (Viewer, Editor, Manager)
-    - Organization / tenant isolation
-    - Task ownership and object-level permissions
-    - Pagination, filtering, searching and ordering
-    - Input validation and structured error responses
-    - API throttling and idempotent task creation
+**Switch organizations** by changing `X-Organization-ID` on each request. For example,
+enter `1` for Alpha or `2` for Beta if those are their organization IDs.
+Use the organization ID from Django Admin. With exactly one membership you can omit the header.
 
-    Access rules:
-    - Viewer: Read tasks in their organization.
-    - Editor: Create tasks and update their own pending tasks.
-    - Manager: Create, update and delete tasks in their organization.
+- **Viewer** can read tasks and projects.
+- **Editor** can also create both, edit their own pending tasks and edit projects they created.
+- **Manager** can also edit any record, delete tasks and delete empty projects.
 
-    All task endpoints require authentication.
-    """,
+A missing selection with multiple memberships or a malformed ID returns **400**.
+An inaccessible organization or insufficient role returns **403**. A record outside the
+selected organization returns **404** when the action is otherwise allowed.
+""",
     "VERSION": "1.0.0",
     "SERVE_INCLUDE_SCHEMA": False,
 }
