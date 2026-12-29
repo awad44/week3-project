@@ -8,14 +8,15 @@ from drf_spectacular.utils import (
 )
 from rest_framework import status, viewsets
 from rest_framework.authentication import SessionAuthentication
-from rest_framework.exceptions import PermissionDenied, ValidationError
+from rest_framework.exceptions import ValidationError
 from rest_framework.filters import OrderingFilter, SearchFilter
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 from rest_framework_simplejwt.authentication import JWTAuthentication
 
-from tasks.models import OrganizationMembership
 from tasks.pagination import TaskPageNumberPagination
+from tasks.schema import OrganizationSchema
+from tasks.tenancy import get_active_membership
 
 from .filters import ProjectFilter
 from .models import Project, ProjectCreateIdempotency
@@ -23,7 +24,7 @@ from .permissions import ProjectRBACPermission
 from .serializers import ProjectSerializer, ProjectV2Serializer
 
 
-# CRUD routes provided by ModelViewSet; available under /api/ and /api/v1/:
+# CRUD routes provided by ModelViewSet under /api/, /api/v1/ and /api/v2/.
 # GET    /projects/      -> list()
 # GET    /projects/{id}/ -> retrieve()
 # POST   /projects/      -> create()
@@ -34,28 +35,26 @@ from .serializers import ProjectSerializer, ProjectV2Serializer
     list=extend_schema(
         summary="List projects",
         description=(
-            "Return paginated projects belonging to the authenticated user's "
-            "organization. Supports filtering, searching and ordering. "
-            "Requires project view permission."
+            "All members can list projects in the active organization. Supports "
+            "filtering, search, ordering and pagination."
         ),
         tags=["Projects"],
     ),
     retrieve=extend_schema(
         summary="Retrieve a project",
         description=(
-            "Return one project from the authenticated user's organization. "
-            "Projects in other organizations are not visible."
+            "All members can read a project in the active organization. Records "
+            "outside it return 404."
         ),
         tags=["Projects"],
     ),
     create=extend_schema(
         summary="Create a project",
         description=(
-            "Create a project in the authenticated user's organization. "
-            "The server sets the organization and creator. Requires project "
-            "creation permission. Reusing an Idempotency-Key with the same "
-            "data returns the saved response; using it with different data "
-            "returns HTTP 409."
+            "Editors and managers can create a project in the active organization. "
+            "The server assigns the creator. An Idempotency-Key is scoped to the "
+            "user, organization and resource. Repeat the same data and API version "
+            "to replay the original response."
         ),
         tags=["Projects"],
         parameters=[
@@ -74,30 +73,30 @@ from .serializers import ProjectSerializer, ProjectV2Serializer
     update=extend_schema(
         summary="Replace a project",
         description=(
-            "Replace a project's editable fields using PUT. Requires project "
-            "change permission and access to the project."
+            "Replace editable fields. Editors may update projects they created. "
+            "Managers may update any project in the active organization."
         ),
         tags=["Projects"],
     ),
     partial_update=extend_schema(
         summary="Partially update a project",
         description=(
-            "Update selected editable project fields using PATCH. Requires "
-            "project change permission and access to the project."
+            "Update only the submitted fields. Editors may update projects they "
+            "created. Managers may update any project in the active organization."
         ),
         tags=["Projects"],
     ),
     destroy=extend_schema(
         summary="Delete a project",
         description=(
-            "Delete a project in the authenticated user's organization. "
-            "Deletion is rejected while the project contains tasks and "
-            "requires project delete permission."
+            "Only managers can delete empty projects in the active organization. A "
+            "project with tasks returns 400."
         ),
         tags=["Projects"],
     ),
 )
 class ProjectViewSet(viewsets.ModelViewSet):
+    schema = OrganizationSchema()
     queryset = Project.objects.none()
     throttle_scope = "projects"
     serializer_class = ProjectSerializer
@@ -110,21 +109,11 @@ class ProjectViewSet(viewsets.ModelViewSet):
     ordering = ("id",)
     filterset_class = ProjectFilter
 
-    def get_organization_id(self):
-        if not self.request.user.is_authenticated:
-            return None
-
-        return (
-            OrganizationMembership.objects.filter(user=self.request.user)
-            .values_list("organization_id", flat=True)
-            .first()
-        )
-
     def get_queryset(self):
-        organization_id = self.get_organization_id()
-
-        if organization_id is None:
+        if getattr(self, "swagger_fake_view", False):
             return Project.objects.none()
+
+        organization_id = get_active_membership(self.request).organization_id
 
         return (
             Project.objects.filter(organization_id=organization_id)
@@ -135,6 +124,8 @@ class ProjectViewSet(viewsets.ModelViewSet):
 
     # POST create() accepts an optional Idempotency-Key for safe retries.
     def create(self, request, *args, **kwargs):
+        # Resolve the same organization for normal creation and retries.
+        organization_id = get_active_membership(request).organization_id
         key = request.headers.get("Idempotency-Key")
 
         if key is None:
@@ -145,10 +136,6 @@ class ProjectViewSet(viewsets.ModelViewSet):
             raise ValidationError(
                 {"Idempotency-Key": ["Key must contain 8 to 128 characters."]}
             )
-
-        organization_id = self.get_organization_id()
-        if organization_id is None:
-            raise PermissionDenied("You are not assigned to an organization.")
 
         serializer = self.get_serializer(data=request.data)
         serializer.is_valid(raise_exception=True)
@@ -208,15 +195,11 @@ class ProjectViewSet(viewsets.ModelViewSet):
             headers={"Idempotency-Replayed": "false"},
         )
 
+    # Assigns trusted server-side ownership and organization.
     # POST create() calls this hook to set the organization and creator.
     def perform_create(self, serializer):
-        organization_id = self.get_organization_id()
-
-        if organization_id is None:
-            raise PermissionDenied("You are not assigned to an organization.")
-
         serializer.save(
-            organization_id=organization_id,
+            organization_id=get_active_membership(self.request).organization_id,
             created_by=self.request.user,
         )
 

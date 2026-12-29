@@ -3,7 +3,8 @@ from rest_framework import serializers
 
 from projectapp.models import Project
 
-from .models import OrganizationMembership, Task
+from .models import Task
+from .tenancy import get_active_membership
 
 
 # API Version 1
@@ -96,28 +97,24 @@ class TaskSerializer(serializers.ModelSerializer):
 
         return attrs
 
-    # Protects organization isolation
+    # Question: Which project IDs can I submit?
+    # Controls which related records the user can submit.
+    # POST and PATCH may only reference projects in the active organization.
     def get_fields(self):
+        # Returns the fields defined by the serializer, allowing us to customize them.
         fields = super().get_fields()
-
+        # Retrieve the current request from the serializer's context.
         request = self.context.get("request")
-
-        if request and request.user.is_authenticated:
-
-            organization_id = (
-                OrganizationMembership.objects.filter(user=request.user)
-                .values_list(
-                    "organization_id",
-                    flat=True,
-                )
-                .first()
+        if (
+            request is not None
+            and request.user.is_authenticated
+            and not getattr(self.context.get("view"), "swagger_fake_view", False)
+        ):
+            membership = get_active_membership(request)
+            # Restrict available projects to those belonging to the active organization.
+            fields["project"].queryset = Project.objects.filter(
+                organization_id=membership.organization_id
             )
-
-            if organization_id is not None:
-                fields["project"].queryset = Project.objects.filter(
-                    organization_id=organization_id
-                )
-
         return fields
 
 

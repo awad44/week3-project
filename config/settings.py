@@ -273,24 +273,21 @@ JWT_REFRESH_COOKIE_MAX_AGE = int(SIMPLE_JWT["REFRESH_TOKEN_LIFETIME"].total_seco
 SPECTACULAR_SETTINGS = {
     "TITLE": "NERUOS Task Management API",
     "DESCRIPTION": """
-    REST API built with Django REST Framework and PostgreSQL.
+Sign in and authorize with your access token. Task and project requests use the role
+on your membership in the selected organization.
 
-    Features:
-    - JWT authentication with refresh-token rotation
-    - Role-Based Access Control (Viewer, Editor, Manager)
-    - Organization / tenant isolation
-    - Task ownership and object-level permissions
-    - Pagination, filtering, searching and ordering
-    - Input validation and structured error responses
-    - API throttling and idempotent task creation
+**Switch organizations** by changing `X-Organization-ID` on each request. For example,
+enter `1` for Alpha or `2` for Beta if those are their organization IDs.
+Use the organization ID from Django Admin. With exactly one membership you can omit the header.
 
-    Access rules:
-    - Viewer: Read tasks in their organization.
-    - Editor: Create tasks and update their own pending tasks.
-    - Manager: Create, update and delete tasks in their organization.
+- **Viewer** can read tasks and projects.
+- **Editor** can also create both, edit their own pending tasks and edit projects they created.
+- **Manager** can also edit any record, delete tasks and delete empty projects.
 
-    All task endpoints require authentication.
-    """,
+A missing selection with multiple memberships or a malformed ID returns **400**.
+An inaccessible organization or insufficient role returns **403**. A record outside the
+selected organization returns **404** when the action is otherwise allowed.
+""",
     "VERSION": "1.0.0",
     "SERVE_INCLUDE_SCHEMA": False,
 }

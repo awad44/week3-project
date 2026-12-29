@@ -1,8 +1,8 @@
 Project & Task Management API
 
-**NERUOS Full-Stack Engineering Internship · Week 3**
+**NERUOS Full-Stack Engineering Internship · Weeks 3–4**
 
-A Django REST Framework API for teams that share projects and tasks within an organization. The server derives ownership and organization from the signed-in user. An editor can update their own pending task, but cannot move it into another organization's project.
+A Django REST Framework API for teams that share projects and tasks within an organization. The server assigns ownership and checks the selected organization against the signed-in user’s memberships. An editor can update their own pending task, but cannot move it into another organization's project.
 
 [Local setup](#local-setup) · [First request](#first-request) · [API reference](#api-reference) · [Access rules](#access-rules) · [Delivery checks](#delivery-checks) · [Reusable backend guide](docs/secure-backend.md)
 
@@ -37,7 +37,7 @@ Create a local database owned by your development role using pgAdmin or PostgreS
 | `DB_USER`, `DB_PASSWORD` | Local PostgreSQL role and password |
 | `DB_HOST`, `DB_PORT` | Defaults are `localhost` and `5432` |
 
-> **Development settings only.** [config/settings.py](config/settings.py) currently sets `SECRET_KEY` and `DEBUG` directly. Changing those entries in `.env` has no effect. Before deployment, replace the committed development key with a fresh secret, disable debug and configure allowed hosts. See the [deployment checklist](docs/secure-backend.md#deployment-checklist).
+Set a unique local `SECRET_KEY`, `DEBUG` and `ALLOWED_HOSTS` in `.env`. Keep secrets out of Git. See the [deployment checklist](docs/secure-backend.md#deployment-checklist).
 
 ### 3. Initialize and start
 
@@ -47,25 +47,30 @@ python manage.py createsuperuser
 python manage.py runserver
 ```
 
-In [Django Admin](http://127.0.0.1:8000/admin/), create an organization and an ordinary user. Create an **Organization membership** linking them. Configure the groups below and give this user the `TaskEditors` group for the walkthrough. Use a separate browser session for API testing so the admin session cannot affect the result.
+In [Django Admin](http://127.0.0.1:8000/admin/), create an organization and an ordinary user. Link them with an **Organization membership** and select **Editor** for the walkthrough. Use a separate browser session for API testing.
 
 ## Access rules
 
-Configure each group's permissions on **both** the Task model in `tasks` and the Project model in `projectapp`. Use the exact group names below. Each user may have at most one organization membership. Users without a membership cannot access either resource.
+Each user can have one membership per organization. The selected membership determines API access, including for staff and superusers. Global Django groups do not grant task or project API permissions.
 
-| Django group | Model permissions per resource | Object rules inside the organization |
-| --- | --- | --- |
-| `TaskViewers` | View | Read projects and tasks |
-| `TaskEditors` | View, add, change | Create both. Edit projects they created and their own pending tasks |
-| `TaskManagers` | View, add, change, delete | Edit any project or task, including completed tasks. Delete tasks and empty projects |
+| Membership role | Actions in the selected organization |
+| --- | --- |
+| Viewer | Read tasks and projects |
+| Editor | Also create both, edit their own pending tasks and edit projects they created |
+| Manager | Also edit any task or project, delete tasks and delete empty projects |
 
-Group permissions combine. Test each role with a separate regular account. Managers still have to belong to the record's organization. A project containing tasks cannot be deleted.
+### Switch organizations in Swagger
+
+1. Find the **organization IDs** in Django Admin. For example, a user could be Manager in Alpha (ID 1) and Viewer in Beta (ID 2).
+2. After signing in, open **GET /api/v2/tasks/** in [Swagger v2](http://127.0.0.1:8000/api/docs/v2/), select **Try it out**, enter `1` in `X-Organization-ID` and execute. Change it to `2` and execute with the same access token. Each response contains only the selected organization's tasks.
+3. Send the header on each task and project request. It is optional with one membership and required with several. A malformed ID or missing required selection returns **400**. An unknown organization or missing membership returns **403**.
+4. With Beta selected, a write as Viewer returns **403**. A lookup of an Alpha task returns **404**. When creating a task as an Editor or Manager, choose a project in the same organization. A project from another membership returns **400**.
 
 ## First request
 
 1. Open [Swagger v2](http://127.0.0.1:8000/api/docs/v2/). Under **Authentication**, run **GET /api/auth/csrf/** to initialize the CSRF cookie. Use the same browser and hostname throughout.
 2. Run **POST /api/auth/login/** with the editor's `username` and `password`. Swagger sends the CSRF header on same-origin requests. Copy only `access` into **Authorize**. Swagger adds the Bearer prefix. Other HTTP clients should send `Authorization: Bearer <access-token>`.
-3. Send **POST /api/v2/projects/** with the following JSON. Expect **201**, a new `id` and `task_count: 0`.
+3. For the remaining steps, use the same editor organization in `X-Organization-ID` on each request. Send **POST /api/v2/projects/** with the following JSON. Expect **201**, a new `id` and `task_count: 0`.
 
 ```json
 {
@@ -142,7 +147,7 @@ GET /api/v1/tasks/?created_after=2026-10-01T00:00:00Z&created_before=2026-10-31T
 
 ### Retries and rate limits
 
-Both create endpoints accept an optional `Idempotency-Key` of 8–128 characters after trimming. Use one key per logical creation. Without a key, repeating a POST can create duplicates.
+Both create endpoints accept an optional `Idempotency-Key` of 8–128 characters after trimming. Use one key per logical creation. Without a key, repeating a POST can create duplicates. A different user, organization or resource can reuse a key independently. The API checks current permissions before serving a replay.
 
 | Request | Response |
 | --- | --- |
@@ -168,7 +173,7 @@ DRF errors use the [custom exception handler](tasks/exceptions.py). For example,
 
 | Status | Meaning |
 | --- | --- |
-| 400 | Invalid input, inaccessible project assignment or nonempty project deletion |
+| 400 | Missing required organization selection, invalid input, inaccessible project assignment or nonempty project deletion |
 | 401 | Missing or invalid credentials |
 | 403 | Missing membership, permission or ownership |
 | 404 | Record missing or outside the caller's organization for an authorized reader |
@@ -191,7 +196,7 @@ The project model moved into `projectapp` while retaining the existing `tasks_pr
 
 Both [task](tasks/views.py) and [project](projectapp/views.py) viewsets scope `get_queryset()` by membership. They override `create()` for replay and conflict responses and `perform_create()` for trusted ownership. Project `perform_destroy()` blocks deletion while tasks exist. DRF handles standard updates through the permission and serializer checks.
 
-**Week 4 dependency:** organization switching requires multiple memberships, role checks for the selected organization and fresh isolation tests. The current API has no tenant switcher.
+The [membership resolver](tasks/tenancy.py) caches the verified selection only for the current request. A role change or revoked membership takes effect on the next request.
 
 ## Delivery checks
 
