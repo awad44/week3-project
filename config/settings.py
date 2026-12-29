@@ -67,8 +67,36 @@ CORS_EXPOSE_HEADERS = [
     "Retry-After",
 ]
 
-# Bearer JWT authentication does not require cookies
-CORS_ALLOW_CREDENTIALS = False
+# Allow trusted frontend origins to send cookies
+CORS_ALLOW_CREDENTIALS = True
+
+
+# ==========================================
+# CSRF and Cookie Security
+# ==========================================
+
+# Trusted frontend origins for unsafe requests
+CSRF_TRUSTED_ORIGINS = [
+    origin.strip()
+    for origin in os.getenv("CSRF_TRUSTED_ORIGINS", "").split(",")
+    if origin.strip()
+]
+
+# Require HTTPS by default
+COOKIE_SECURE = os.getenv("COOKIE_SECURE", "True").strip().lower() == "true"
+
+# Always require secure cookies outside debug mode
+if not DEBUG:
+    COOKIE_SECURE = True
+
+# CSRF cookie configuration
+CSRF_COOKIE_SECURE = COOKIE_SECURE
+CSRF_COOKIE_SAMESITE = "Lax"
+
+# Django session cookie configuration
+SESSION_COOKIE_SECURE = COOKIE_SECURE
+SESSION_COOKIE_HTTPONLY = True
+SESSION_COOKIE_SAMESITE = "Lax"
 
 # Application definition
 
@@ -212,6 +240,35 @@ SIMPLE_JWT = {
     "BLACKLIST_AFTER_ROTATION": True,
     "AUTH_HEADER_TYPES": ("Bearer",),
 }
+
+# ==========================================
+# JWT Refresh Cookie Configuration
+# ==========================================
+
+# Cookie name
+JWT_REFRESH_COOKIE_NAME = os.getenv(
+    "JWT_REFRESH_COOKIE_NAME",
+    "refresh_token",
+)
+
+# Prevent JavaScript from reading the refresh token
+JWT_REFRESH_COOKIE_HTTPONLY = True
+
+# Require HTTPS in production
+JWT_REFRESH_COOKIE_SECURE = COOKIE_SECURE
+
+# Restrict cross-site cookie transmission
+JWT_REFRESH_COOKIE_SAMESITE = os.getenv(
+    "JWT_REFRESH_COOKIE_SAMESITE",
+    "Lax",
+)
+
+# Send the refresh cookie only to authentication routes
+JWT_REFRESH_COOKIE_PATH = "/api/auth/"
+
+# Match the refresh token lifetime in seconds
+JWT_REFRESH_COOKIE_MAX_AGE = int(SIMPLE_JWT["REFRESH_TOKEN_LIFETIME"].total_seconds())
+
 
 SPECTACULAR_SETTINGS = {
     "TITLE": "NERUOS Task Management API",

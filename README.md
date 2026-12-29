@@ -63,8 +63,8 @@ Group permissions combine. Test each role with a separate regular account. Manag
 
 ## First request
 
-1. Open [Swagger v2](http://127.0.0.1:8000/api/docs/v2/). Expand **POST /api/token/**, select **Try it out**, enter the editor's username and password, then **Execute**.
-2. Copy the `access` value into **Authorize**. Swagger adds the Bearer prefix. For an HTTP client, send `Authorization: Bearer <access-token>`.
+1. Open [Swagger v2](http://127.0.0.1:8000/api/docs/v2/). Under **Authentication**, run **GET /api/auth/csrf/** to initialize the CSRF cookie. Use the same browser and hostname throughout.
+2. Run **POST /api/auth/login/** with the editor's `username` and `password`. Swagger sends the CSRF header on same-origin requests. Copy only `access` into **Authorize**. Swagger adds the Bearer prefix. Other HTTP clients should send `Authorization: Bearer <access-token>`.
 3. Send **POST /api/v2/projects/** with the following JSON. Expect **201**, a new `id` and `task_count: 0`.
 
 ```json
@@ -87,16 +87,22 @@ Group permissions combine. Test each role with a separate regular account. Manag
 
 5. Expect **201** and `title_length: 15`. Repeat with the same key and body. The ID stays the same and `Idempotency-Replayed` becomes `true`. Retrieve the project with **GET /api/v2/projects/{id}/**. Its count should be **1**.
 
-### Token lifecycle
+### Authentication lifecycle
 
-All four routes use POST. Access tokens last 15 minutes. Refresh tokens last 7 days.
+For browser requests, use `credentials: "include"` on all four calls. For local development, pair `localhost:5173` with `localhost:8000`, or use `127.0.0.1` for both.
 
-| Route | JSON fields | Result |
-| --- | --- | --- |
-| `/api/token/` | `username`, `password` | Issues access and refresh tokens |
-| `/api/token/refresh/` | `refresh` | Returns a new pair and blacklists the previous refresh token. Replace both stored values |
-| `/api/token/verify/` | `token` | Checks token validity. Resource permissions are checked separately |
-| `/api/token/blacklist/` | `refresh` | Revokes refresh. Discard both tokens locally. An issued access token can remain valid until expiry |
+| Method | Route | What to send | Expected result |
+| --- | --- | --- | --- |
+| GET | `/api/auth/csrf/` | No credentials required | **200** sets the CSRF cookie and returns `csrfToken` |
+| POST | `/api/auth/login/` | `username` and `password` as JSON | **200** returns `access` and a new `csrfToken`, and sets the HttpOnly refresh cookie |
+| POST | `/api/auth/refresh/` | Refresh cookie, empty body | **200** returns a new `access`, replaces the refresh cookie and blacklists the previous refresh token |
+| POST | `/api/auth/logout/` | Refresh cookie if present, empty body | **204** revokes the current valid refresh token and clears the cookie. Repeated logout also returns **204** |
+
+**CSRF protection.** Send the CSRF cookie and the latest `csrfToken` in the `X-CSRFToken` header on every POST above. Login rotates the CSRF secret, so replace the initial token with the one returned by login. In Swagger, reload the docs after login to pick up the new CSRF secret before testing refresh or logout.
+
+**Token storage.** Keep the 15-minute access token in React memory. The browser manages the 7-day HttpOnly refresh cookie under `/api/auth/`. Authentication responses use `Cache-Control: no-store`.
+
+**Logout.** Clear the access token from memory or select **Logout** in Swagger's **Authorize** dialog after calling the logout endpoint. An issued access token can remain valid until it expires. Other devices stay signed in.
 
 The browsable API also supports Django sessions via `/api-auth/login/`. Session writes require CSRF protection.
 
